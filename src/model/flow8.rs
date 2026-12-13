@@ -12,7 +12,7 @@ use super::channels::{
 use super::page::Page;
 use crate::service::ble::{BleConnection, BleStatus};
 use crate::service::ble_out::BleWriter;
-use crate::service::ble_protocol::{Reassembler, METER_SLOTS};
+use crate::service::ble_protocol::{MixerSettings, Reassembler, METER_SLOTS};
 #[cfg(any(debug_assertions, feature = "dev-tools"))]
 use crate::service::sysex_calibration::CalibrationState;
 
@@ -104,6 +104,10 @@ pub struct FLOW8Controller {
     pub snapshot_resync_at: Option<Instant>,
     /// Snapshots page is in manage mode (clicking a slot selects it).
     pub snapshot_manage: bool,
+    /// Firmware build and protocol version reported by the mixer.
+    pub mixer_version: Option<(u16, u16)>,
+    /// Setup-menu options from the last full mixer state.
+    pub mixer_settings: Option<MixerSettings>,
     pub snapshot_selected: Option<u8>,
     pub snapshot_name_draft: String,
     pub snapshot_delete_armed: bool,
@@ -149,6 +153,15 @@ impl Meters {
         self.values = values;
         self.gain_reduction = gain_reduction;
         self.updated = Some(now);
+    }
+
+    /// Compressor gain reduction of an input channel: 0 (none) to 3 (heavy).
+    /// The mixer packs two bits per input channel, channel 1 in the lowest bits.
+    pub fn gain_reduction(&self, channel: u8) -> u8 {
+        if !self.fresh() || channel >= 8 {
+            return 0;
+        }
+        ((self.gain_reduction >> (channel * 2)) & 0b11) as u8
     }
 
     /// True once at least one meter update has been received.
@@ -286,6 +299,8 @@ impl FLOW8Controller {
             fx_muted: false,
             snapshot_resync_at: None,
             snapshot_manage: false,
+            mixer_version: None,
+            mixer_settings: None,
             snapshot_selected: None,
             snapshot_name_draft: String::new(),
             snapshot_delete_armed: false,
@@ -297,5 +312,21 @@ impl FLOW8Controller {
             #[cfg(any(debug_assertions, feature = "dev-tools"))]
             calibration: CalibrationState::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod gain_reduction_tests {
+    use super::*;
+
+    #[test]
+    fn two_bits_per_channel() {
+        let mut m = Meters::default();
+        // Channel 1 light (1), channel 2 heavy (3), channel 7 medium (2).
+        m.update([0; METER_SLOTS], 0b10_0000_0000_1101);
+        assert_eq!(m.gain_reduction(0), 1);
+        assert_eq!(m.gain_reduction(1), 3);
+        assert_eq!(m.gain_reduction(2), 0);
+        assert_eq!(m.gain_reduction(6), 2);
     }
 }

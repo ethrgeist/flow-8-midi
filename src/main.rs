@@ -408,6 +408,8 @@ fn drop_ble_connection(controller: &mut FLOW8Controller) {
     controller.headphone_level = None;
     controller.ble_writer = None;
     controller.ble_state_known = false;
+    controller.mixer_version = None;
+    controller.mixer_settings = None;
     controller.last_sync_time = None;
     controller.mark_all_unsynced();
 }

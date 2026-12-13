@@ -42,6 +42,7 @@ pub const T_METER_UPDATE: u8 = 0x22;
 pub const T_SNAPSHOT_LIST: u8 = 0x27;
 pub const T_FX_LOAD_PRESET: u8 = 0x31;
 pub const T_SNAPSHOT_RENAME: u8 = 0x32;
+pub const T_CONNECTION: u8 = 0x33;
 pub const T_HANDSHAKE_HOST: u8 = 0x35;
 pub const T_HANDSHAKE_REPLY: u8 = 0x36;
 pub const T_GET_MIXER_STATE: u8 = 0x37;
@@ -570,6 +571,25 @@ pub struct FxState {
     pub aux_levels: [u8; 2],
 }
 
+/// Mixer-wide options from the mixer's setup menu.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MixerSettings {
+    pub btusb: bool,
+    pub phones_only: bool,
+    pub foot_switch: bool,
+    pub usb_streaming_mode: bool,
+    pub ch56_usb12: bool,
+    pub ch78_usb34: bool,
+    pub mon_stereo_link: bool,
+    pub hp_use_mon: bool,
+    pub hp_use_post: bool,
+    pub main_10dbv_pad: bool,
+    pub mon_10dbv_pad: bool,
+    pub mon_use_post: bool,
+    pub mon_12_routing: u8,
+    pub snapshot_scope: u8,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MixerState {
     pub inputs: Vec<InputState>,
@@ -580,6 +600,7 @@ pub struct MixerState {
     pub fx_tempo: u16,
     pub selected_output: u8,
     pub last_snapshot: i8,
+    pub settings: MixerSettings,
 }
 
 fn read_label(r: &mut Reader) -> Option<(String, u16)> {
@@ -706,16 +727,29 @@ pub fn parse_mixer_state(payload: &[u8]) -> Option<MixerState> {
         state.fx.push(read_fx(&mut r)?);
     }
     state.headphone_volume = r.u8()?;
-    let _btusb = r.flag()?;
-    let _phones_only = r.flag()?;
-    let _foot_switch = r.flag()?;
+    let st = &mut state.settings;
+    st.btusb = r.flag()?;
+    st.phones_only = r.flag()?;
+    st.foot_switch = r.flag()?;
     state.mute_inputs = r.flag()?;
-    for _ in 0..9 {
-        r.flag()?; // routing / pad / link settings
-    }
+    let st = &mut state.settings;
+    st.usb_streaming_mode = r.flag()?;
+    st.ch56_usb12 = r.flag()?;
+    st.ch78_usb34 = r.flag()?;
+    st.mon_stereo_link = r.flag()?;
+    st.hp_use_mon = r.flag()?;
+    st.hp_use_post = r.flag()?;
+    st.main_10dbv_pad = r.flag()?;
+    st.mon_10dbv_pad = r.flag()?;
+    st.mon_use_post = r.flag()?;
     state.fx_tempo = r.u16()?;
     state.selected_output = r.u8()?;
     state.last_snapshot = r.i8()?;
+    // Older firmware may end the state here.
+    if let (Some(routing), Some(scope)) = (r.u8(), r.u8()) {
+        state.settings.mon_12_routing = routing;
+        state.settings.snapshot_scope = scope;
+    }
     Some(state)
 }
 
@@ -749,6 +783,10 @@ pub enum Event {
     SnapshotNamed { slot: i8, name: String },
     SnapshotDeleted(i8),
     HandshakeReply,
+    /// The mixer introduces itself after our handshake.
+    HandshakeHost { pairing_any: bool, protocol_version: u16, firmware_build: u16 },
+    /// A cable was plugged into or pulled from an input (`sub` 0 = left/mono, 1 = right).
+    Connection { id: u8, sub: u8, connected: bool },
     Other { kind: u8, payload: Vec<u8> },
 }
 
@@ -860,6 +898,19 @@ pub fn decode(kind: u8, payload: &[u8]) -> Option<Event> {
         },
         T_SNAPSHOT_DELETE => Event::SnapshotDeleted(r.i8()?),
         T_HANDSHAKE_REPLY => Event::HandshakeReply,
+        T_HANDSHAKE_HOST => {
+            let _uid = r.array::<16>()?;
+            Event::HandshakeHost {
+                pairing_any: r.flag()?,
+                protocol_version: r.u16()?,
+                firmware_build: r.u16()?,
+            }
+        }
+        T_CONNECTION => Event::Connection {
+            id: r.u8()?,
+            sub: r.u8()?,
+            connected: r.flag()?,
+        },
         _ => Event::Other {
             kind,
             payload: payload.to_vec(),
@@ -967,6 +1018,30 @@ mod tests {
         assert_eq!(s.fx_tempo, 60);
         assert_eq!(s.selected_output, ID_MAIN);
         assert_eq!(s.last_snapshot, -1);
+        assert!(s.settings.hp_use_post && !s.settings.btusb && !s.settings.phones_only);
+        assert_eq!(s.settings.snapshot_scope, 0x1F);
+    }
+
+    #[test]
+    fn decodes_host_and_cable_events() {
+        let mut host = vec![0xAA; 16];
+        host.extend_from_slice(&[0x01, 0x00, 0x03, 0x12, 0x34]);
+        assert_eq!(
+            decode(T_HANDSHAKE_HOST, &host),
+            Some(Event::HandshakeHost {
+                pairing_any: true,
+                protocol_version: 3,
+                firmware_build: 0x1234
+            })
+        );
+        assert_eq!(
+            decode(T_CONNECTION, &[0x04, 0x01, 0x01]),
+            Some(Event::Connection {
+                id: 4,
+                sub: 1,
+                connected: true
+            })
+        );
     }
 
     #[test]

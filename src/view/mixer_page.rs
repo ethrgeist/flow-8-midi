@@ -6,7 +6,7 @@ use crate::model::{
 use crate::model::scale::fader_pos_to_db;
 use crate::service::ble_protocol::{input_meter_slots, OUTPUT_METER_SLOTS};
 use crate::view::widgets::{
-    h_slider, meter_bars, sync_dot, sync_label, v_slider, FADER_RANGE,
+    gr_light, h_slider, meter_bars, GR_LIGHT_SIZE, sync_dot, sync_label, v_slider, FADER_RANGE,
     format_gain, format_level, format_pan, format_comp, format_lowcut, format_limiter,
 };
 use iced::{
@@ -75,14 +75,22 @@ fn fader_with_meters<'a>(
     meters: &Meters,
     slots: &[usize],
     height: f32,
+    gain_reduction: Option<u8>,
 ) -> Element<'a, InterfaceMessage> {
     if !meters.available() || slots.is_empty() {
         return fader;
     }
-    row![fader, meter_bars(meters, slots, height)]
+    let bars: Element<'a, InterfaceMessage> = match gain_reduction {
+        Some(level) => column![
+            gr_light(level),
+            meter_bars(meters, slots, height - GR_LIGHT_SIZE - 4.0)
+        ]
         .spacing(4)
-        .align_y(Center)
-        .into()
+        .align_x(Center)
+        .into(),
+        None => meter_bars(meters, slots, height),
+    };
+    row![fader, bars].spacing(4).align_y(Center).into()
 }
 
 fn build_channel_strip<'a>(
@@ -152,6 +160,7 @@ fn build_channel_strip<'a>(
                 meters,
                 input_meter_slots(ch_id),
                 FADER_HEIGHT,
+                channel.has_compressor().then(|| meters.gain_reduction(ch_id)),
             ),
         ]
         .align_x(Center)
@@ -404,6 +413,7 @@ fn build_bus_strip<'a>(bus: &'a Bus, meters: &Meters) -> Element<'a, InterfaceMe
                 meters,
                 if bus.bus_type == BusType::Main { &OUTPUT_METER_SLOTS } else { &[] },
                 BUS_FADER_HEIGHT,
+                None,
             ),
         ]
         .align_x(Center)

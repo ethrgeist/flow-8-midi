@@ -33,6 +33,7 @@ A non-official cross-platform desktop MIDI controller for the [Behringer FLOW 8]
     - [9.1 About](#91-about)
     - [9.2 Appearance \& Sync](#92-appearance--sync)
     - [9.3 Debug Log](#93-debug-log)
+    - [9.4 Mixer Info](#94-mixer-info)
   - [10. Bluetooth (BLE) Sync](#10-bluetooth-ble-sync)
     - [10.1 Why Bluetooth?](#101-why-bluetooth)
     - [10.2 How It Works](#102-how-it-works)
@@ -147,7 +148,7 @@ Each input channel strip contains (from top to bottom):
 
 > **Note:** Channel 7 (USB/BT) does not have Gain, Comp, or Low Cut controls — this matches the physical mixer's behavior.
 
-> **Note:** While the Bluetooth link is live (see [Section 10.3](#103-live-updates-and-meters)), a level meter is shown next to each fader — one bar for mono channels, two for stereo channels. Green is normal, yellow from about -5 dBFS, red at 0 dBFS (held for 2 seconds). Signals below -60 dBFS are shown as silence.
+> **Note:** While the Bluetooth link is live (see [Section 10.3](#103-live-updates-and-meters)), a level meter is shown next to each fader — one bar for mono channels, two for stereo channels. Green is normal, yellow from about -5 dBFS, red at 0 dBFS (held for 2 seconds). Signals below -60 dBFS are shown as silence. Above the meter of each channel with a compressor, a small light shows the compressor working: dark when idle, then yellow, orange and red as gain reduction increases.
 
 > **Note:** Phantom Power (48V) requires a **double-click** to toggle, preventing accidental activation. The first click shows a warning; the second click confirms.
 
@@ -297,6 +298,10 @@ A scrollable log viewer showing the last 200 application events. Color-coded by 
 |--------|-------------|
 | **Copy to Clipboard** | Copies the full log to clipboard |
 | **Save as File** | Saves to `flow8-debug-{timestamp}.log` |
+
+### 9.4 Mixer Info
+
+While the live Bluetooth link is active, the **Mixer** card shows the mixer's firmware build and Bluetooth protocol version, followed by the options from the mixer's setup menu (USB/BT routing, phones source, output pads, monitor link and so on). These are shown for reference only; change them on the mixer itself.
 
 ***
 
