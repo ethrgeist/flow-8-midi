@@ -77,6 +77,8 @@ pub struct Channel {
     /// EQ band frequencies (Hz) and raw Q bytes, sent back unchanged with gain edits.
     pub peq_freq: [u16; 4],
     pub peq_q: [u8; 4],
+    /// Polarity (phase) invert; only settable over Bluetooth.
+    pub phase: bool,
 }
 
 /// Mixer defaults until the first mixer state arrives.
@@ -111,6 +113,7 @@ impl Default for Channel {
             low_cut_hz: 20,
             peq_freq: DEFAULT_PEQ_FREQ,
             peq_q: DEFAULT_PEQ_Q,
+            phase: false,
         }
     }
 }
@@ -136,6 +139,15 @@ impl Channel {
 
     pub fn has_gain(&self) -> bool {
         !matches!(self.audio_connection, AudioConnection::UsbBt)
+    }
+
+    /// Frequency (Hz) and Q byte of an EQ band. Channels that report no band
+    /// settings (frequency 0) use the stock bands.
+    pub fn peq_band(&self, band: usize) -> (u16, u8) {
+        match self.peq_freq[band] {
+            0 => (DEFAULT_PEQ_FREQ[band], DEFAULT_PEQ_Q[band]),
+            f => (f, self.peq_q[band]),
+        }
     }
 
     pub fn has_compressor(&self) -> bool {
@@ -218,6 +230,14 @@ impl Bus {
 
     pub fn has_balance(&self) -> bool {
         self.bus_type == BusType::Main
+    }
+
+    /// Frequency (Hz) and Q byte of a graphic EQ band (stock band if unreported).
+    pub fn geq_band(&self, band: usize) -> (u16, u8) {
+        match self.geq_freq[band] {
+            0 => (DEFAULT_GEQ_FREQ[band], DEFAULT_GEQ_Q[band]),
+            f => (f, self.geq_q[band]),
+        }
     }
 
     pub fn has_limiter(&self) -> bool {
@@ -525,6 +545,8 @@ pub struct FxSlot {
     /// Third FX value and routing (Main, Mon 1, Mon 2), sent back unchanged.
     pub value3: u8,
     pub routing: [bool; 3],
+    /// FX return level into Mon 1 and Mon 2 (fader positions).
+    pub mon_sends: [u8; 2],
 }
 
 impl FxSlot {
@@ -536,6 +558,7 @@ impl FxSlot {
             param2: 0,
             value3: 0,
             routing: [false; 3],
+            mon_sends: [0; 2],
             preset_synced: false,
             param1_synced: false,
             param2_synced: false,

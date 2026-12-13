@@ -85,6 +85,35 @@ pub fn fader_pos_to_cc(pos: u8) -> u8 {
     level_db_to_cc(fader_pos_to_db(pos))
 }
 
+/// Frequency range (Hz) of each channel EQ band: Low, Low-Mid, Hi-Mid, High.
+pub const PEQ_BAND_RANGES: [(f32, f32); 4] =
+    [(20.0, 200.0), (200.0, 1500.0), (1500.0, 8000.0), (8000.0, 18000.0)];
+/// Highest Q byte offered by the UI (Q 20, the mixer's maximum).
+pub const Q_BYTE_MAX: u8 = 111;
+/// Lowest Q byte for a peaking band (Q 0.3); 0 is a shelf.
+pub const Q_BYTE_MIN: u8 = 1;
+
+/// EQ band frequency → slider position 0..255 (logarithmic within the band range).
+pub fn peq_freq_to_slider(band: usize, hz: u16) -> u8 {
+    let (min, max) = PEQ_BAND_RANGES[band.min(3)];
+    let hz = (hz as f32).clamp(min, max);
+    ((hz / min).ln() / (max / min).ln() * 255.0).round() as u8
+}
+
+pub fn slider_to_peq_freq(band: usize, pos: u8) -> u16 {
+    let (min, max) = PEQ_BAND_RANGES[band.min(3)];
+    (min * (max / min).powf(pos as f32 / 255.0)).round() as u16
+}
+
+/// Q factor from its one-byte encoding (0 = shelf).
+pub fn q_from_byte(b: u8) -> f32 {
+    match b {
+        0 => 0.0,
+        1..=101 => 0.3 + (b - 1) as f32 / 10.0,
+        _ => b as f32 - 91.0,
+    }
+}
+
 /// FLOW 8 fader law used by the BLE protocol for levels, sends and meters.
 ///
 /// A one-byte position `p` (0..255) maps to dB in four linear segments; `p = 0` is
@@ -133,6 +162,20 @@ mod tests {
         for pos in 1..=255u8 {
             assert!(fader_pos_to_cc(pos) >= fader_pos_to_cc(pos - 1));
         }
+    }
+
+    #[test]
+    fn eq_band_scales() {
+        assert_eq!(slider_to_peq_freq(0, 0), 20);
+        assert_eq!(slider_to_peq_freq(3, 255), 18000);
+        for (band, hz) in [(0, 100), (1, 500), (2, 2000), (3, 12000)] {
+            let back = slider_to_peq_freq(band, peq_freq_to_slider(band, hz));
+            assert!((back as f32 - hz as f32).abs() / (hz as f32) < 0.01, "{} → {}", hz, back);
+        }
+        assert_eq!(q_from_byte(0), 0.0);
+        assert!((q_from_byte(6) - 0.8).abs() < 1e-5);
+        assert!((q_from_byte(8) - 1.0).abs() < 1e-5);
+        assert_eq!(q_from_byte(Q_BYTE_MAX), 20.0);
     }
 
     #[test]

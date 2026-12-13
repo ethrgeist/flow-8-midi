@@ -8,7 +8,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
-use crate::model::channels::{DEFAULT_GEQ_FREQ, DEFAULT_GEQ_Q, DEFAULT_PEQ_FREQ, DEFAULT_PEQ_Q};
+use crate::model::channels::Channel;
 use crate::model::flow8::FLOW8Controller;
 use crate::model::message::InterfaceMessage;
 use crate::model::scale::{
@@ -79,6 +79,20 @@ fn eq_db(cc: u8) -> f32 {
     cc_to_range(cc, EQ_DB_MIN, EQ_DB_MAX)
 }
 
+/// Full state of one channel EQ band (gain, frequency and Q always go together).
+fn peq_cmd(channel: &Channel, band: usize) -> Command {
+    let eq = &channel.four_band_eq;
+    let cc = [eq.low, eq.low_mid, eq.hi_mid, eq.hi][band];
+    let (freq, q) = channel.peq_band(band);
+    Command::Peq {
+        id: channel.id,
+        band: band as u8,
+        freq,
+        q,
+        gain_db: eq_db(cc),
+    }
+}
+
 /// Bluetooth commands for a UI message, read from the already-updated model.
 ///
 /// `Some(commands)` (possibly empty) means Bluetooth handles the message; `None`
@@ -133,27 +147,24 @@ pub fn commands_for(msg: &InterfaceMessage, c: &FLOW8Controller) -> Option<Vec<C
             if !c.ble_state_known {
                 return None;
             }
-            let channel = ch(id)?;
-            let eq = &channel.four_band_eq;
-            let (band, cc) = match *msg {
-                M::EqLow(..) => (0, eq.low),
-                M::EqLowMid(..) => (1, eq.low_mid),
-                M::EqHiMid(..) => (2, eq.hi_mid),
-                _ => (3, eq.hi),
+            let band = match *msg {
+                M::EqLow(..) => 0,
+                M::EqLowMid(..) => 1,
+                M::EqHiMid(..) => 2,
+                _ => 3,
             };
-            // Some channels report no band settings (frequency 0); use the stock ones.
-            let (freq, q) = match channel.peq_freq[band] {
-                0 => (DEFAULT_PEQ_FREQ[band], DEFAULT_PEQ_Q[band]),
-                f => (f, channel.peq_q[band]),
-            };
-            vec![Command::Peq {
-                id,
-                band: band as u8,
-                freq,
-                q,
-                gain_db: eq_db(cc),
-            }]
+            vec![peq_cmd(ch(id)?, band)]
         }
+        M::EqFreq(id, band, _) | M::EqQ(id, band, _) if (band as usize) < 4 => {
+            if !c.ble_state_known {
+                return Some(vec![]);
+            }
+            vec![peq_cmd(ch(id)?, band as usize)]
+        }
+        M::Phase(id) => vec![Command::Phase {
+            id,
+            on: ch(id)?.phase,
+        }],
 
         M::SendMon1(id, _) => vec![level_cmd(id, ID_MON1, ch(id)?.sends.mon1)],
         M::SendMon2(id, _) => vec![level_cmd(id, ID_MON2, ch(id)?.sends.mon2)],
@@ -196,10 +207,7 @@ pub fn commands_for(msg: &InterfaceMessage, c: &FLOW8Controller) -> Option<Vec<C
             ]
             .get(b)
             .copied()?;
-            let (freq, q) = match bus.geq_freq[b] {
-                0 => (DEFAULT_GEQ_FREQ[b], DEFAULT_GEQ_Q[b]),
-                f => (f, bus.geq_q[b]),
-            };
+            let (freq, q) = bus.geq_band(b);
             vec![Command::Geq {
                 id: *BUS_IDS.get(idx as usize)?,
                 band,
@@ -213,7 +221,7 @@ pub fn commands_for(msg: &InterfaceMessage, c: &FLOW8Controller) -> Option<Vec<C
             id: *FX_IDS.get(slot as usize)?,
             preset: c.fx_slots.get(slot as usize)?.preset,
         }],
-        M::FxParam1(slot, _) | M::FxParam2(slot, _) => {
+        M::FxParam1(slot, _) | M::FxParam2(slot, _) | M::FxRouting(slot, _) => {
             if !c.ble_state_known {
                 return None;
             }
@@ -227,6 +235,11 @@ pub fn commands_for(msg: &InterfaceMessage, c: &FLOW8Controller) -> Option<Vec<C
                 ],
                 routing: fx.routing,
             }]
+        }
+        M::FxMonSend(slot, mon, _) => {
+            let pos = *c.fx_slots.get(slot as usize)?.mon_sends.get(mon as usize)?;
+            let dst = *[ID_MON1, ID_MON2].get(mon as usize)?;
+            vec![level_cmd(*FX_IDS.get(slot as usize)?, dst, pos)]
         }
         M::FxMute => FX_IDS
             .iter()
@@ -314,6 +327,34 @@ mod tests {
     fn eq_waits_for_mixer_state() {
         let c = FLOW8Controller::new();
         assert_eq!(commands_for(&InterfaceMessage::EqHi(0, 10), &c), None);
+    }
+
+    #[test]
+    fn bluetooth_only_controls() {
+        let mut c = live_controller();
+        c.channels[3].phase = true;
+        assert_eq!(
+            commands_for(&InterfaceMessage::Phase(3), &c),
+            Some(vec![Command::Phase { id: 3, on: true }])
+        );
+        c.fx_slots[1].mon_sends[0] = 150;
+        assert_eq!(
+            commands_for(&InterfaceMessage::FxMonSend(1, 0, 150), &c),
+            Some(vec![Command::Level {
+                id: ID_FX2,
+                dst: ID_MON1,
+                pos: 150
+            }])
+        );
+        c.fx_slots[0].routing = [true, false, true];
+        match commands_for(&InterfaceMessage::FxRouting(0, 2), &c).as_deref() {
+            Some([Command::FxSetup {
+                id: ID_FX1,
+                routing: [true, false, true],
+                ..
+            }]) => {}
+            other => panic!("unexpected {:?}", other),
+        }
     }
 
     #[test]
