@@ -39,6 +39,14 @@ fn fx_slot_index(id: u8) -> Option<usize> {
     }
 }
 
+fn mon_index(id: u8) -> Option<usize> {
+    match id {
+        ID_MON1 => Some(0),
+        ID_MON2 => Some(1),
+        _ => None,
+    }
+}
+
 /// Returns true when the event changes a mixer parameter (as opposed to meters,
 /// snapshot names or full-state replies).
 pub fn is_parameter_event(ev: &Event) -> bool {
@@ -72,6 +80,12 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
                 ch.solo_synced = true;
             }
         }
+        Event::Phase { id, on } => {
+            if let Some(ch) = input(c, id) {
+                ch.phase = on;
+            }
+        }
+        Event::FxTempo { bpm } => c.fx_tempo = Some(bpm),
         Event::Phantom { id, on } => {
             if let Some(ch) = input(c, id) {
                 ch.phantom_pwr.is_on = on;
@@ -232,6 +246,12 @@ fn apply_level(c: &mut FLOW8Controller, id: u8, dst: u8, pos: u8) {
         c.headphone_level = Some(pos);
         return;
     }
+    if let (Some(slot), Some(mon)) = (fx_slot_index(id), mon_index(dst)) {
+        if let Some(fx) = c.fx_slots.get_mut(slot) {
+            fx.mon_sends[mon] = pos;
+            return;
+        }
+    }
     if id == dst {
         if let Some(bus) = bus_index(id).and_then(|i| c.buses.get_mut(i)) {
             bus.bus_strip.level = pos;
@@ -322,6 +342,7 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
         ch.low_cut_hz = i.hpf_hz;
         ch.peq_freq = i.peq_freq;
         ch.peq_q = i.peq_q;
+        ch.phase = i.phase;
         for (band, db) in i.peq_gain_db.iter().enumerate() {
             set_four_band(ch, band, range_to_cc(*db, EQ_DB_MIN, EQ_DB_MAX));
         }
@@ -383,6 +404,7 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
         if let Some(bus) = bus_index(fx.id).and_then(|i| c.buses.get_mut(i)) {
             bus.bus_strip.level = fx.volume;
             bus.bus_strip.level_synced = true;
+            bus.bus_strip.balance = range_to_cc(fx.pan, PAN_MIN, PAN_MAX);
         }
         if let Some(slot) = c.fx_slots.get_mut(slot_idx) {
             slot.preset = fx.preset.min(15);
@@ -390,6 +412,7 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
             slot.param2 = if fx.value2 != 0 { 127 } else { 0 };
             slot.value3 = fx.value3;
             slot.routing = [fx.enable_main, fx.enable_mon1, fx.enable_mon2];
+            slot.mon_sends = fx.aux_levels;
             slot.mark_all_synced();
         }
     }

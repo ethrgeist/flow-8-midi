@@ -137,9 +137,10 @@ Each input channel strip contains (from top to bottom):
 | **Channel label** | Text (e.g., "Ch 1", "USB/BT") | All channels |
 | **Channel name** | Text (loaded via BLE, e.g., "Saxophone"); editable while the BLE link is live — type a name and press **Enter** to rename the channel on the mixer (up to 20 ASCII characters) | All channels |
 | **Mute / Solo** | Toggle buttons (M and S) | All channels |
+| **Ø** | Toggle button: invert polarity (phase) | Ch 1–6, Bluetooth link live only |
 | **48V** | Toggle button (double-click to activate) | Ch 1–2 only (XLR) |
 | **Gain** | Horizontal slider (-20 to +60 dB) | Ch 1–6 only |
-| **Level** | Vertical slider (OFF / -70 to +10 dB) | All channels |
+| **Level** | Vertical slider (OFF to +10 dB) | All channels |
 | **Bal** | Horizontal slider (L–C–R) | All channels |
 | **Comp** | Horizontal slider (0–100%) | Ch 1–6 only |
 | **Low Cut** | Horizontal slider (20–600 Hz) | Ch 1–6 only |
@@ -171,6 +172,8 @@ The **Main** bus shows a stereo level meter while the Bluetooth link is live. Be
 Each input channel has a 4-band EQ with four vertical sliders: **Lo**, **LM** (Low Mid), **HM** (Hi Mid), and **Hi**.
 
 The center position means flat (no boost/cut). Sliding up boosts the frequency, sliding down cuts it.
+
+While the Bluetooth link is live, each band also shows its **frequency** with a slider below it (Lo 20–200 Hz, LM 200 Hz–1.5 kHz, HM 1.5–8 kHz, Hi 8–18 kHz). The two mid bands additionally have a **Q** slider (0.3–20; higher is narrower). The outer bands are shelving filters.
 
 ### 5.2 9-Band Bus EQ
 
@@ -209,6 +212,14 @@ Each FX section contains:
 | **Param 1** | Horizontal slider | Labeled dynamically per preset (e.g., "Decay" for reverbs, "Feedback" for delays) |
 | **Param 2** | Toggle button (A/B) | Labeled dynamically per preset (e.g., "Instrument/Vocal", "Dull/Bright", "Mono/Stereo") |
 
+While the Bluetooth link is live, each FX section additionally offers:
+
+| Control | Type | Description |
+|---------|------|-------------|
+| **Pan** | Horizontal slider | Pan of the FX return |
+| **Outputs** | Toggle buttons (Main, Mon 1, Mon 2) | Which outputs the FX return feeds |
+| **To Mon 1 / To Mon 2** | Horizontal sliders | FX return level into the monitor mixes |
+
 **FX 1 presets** are reverb-based effects (Ambience, Perc-Rev, Chamber, Room, Cathedral, Stadium, etc.), Flanger, and Chorus variants.
 
 **FX 2 presets** are delay-based effects (Delay 1/1 through 2/1, Echo variants, Wide Echo, Ping Pong), Flanger, and Chorus variants.
@@ -224,7 +235,7 @@ At the bottom of the page, two buttons are shared between both FX slots:
 | Control | Description |
 |---------|-------------|
 | **FX MUTE** | Mutes both FX sends globally. Turns red when active. |
-| **FX 2 TAP TEMPO** | Tap repeatedly to set the FX tempo. Only affects FX 2 delay/echo presets (1–12). |
+| **FX 2 TAP TEMPO** | Tap repeatedly to set the FX tempo. Only affects FX 2 delay/echo presets (1–12). While the Bluetooth link is live, the current tempo (BPM) is shown on the button. |
 
 ***
 

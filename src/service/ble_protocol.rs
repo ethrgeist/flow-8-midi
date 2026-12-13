@@ -294,6 +294,7 @@ pub enum Command {
     Level { id: u8, dst: u8, pos: u8 },
     Mute { id: u8, on: bool },
     Solo { id: u8, on: bool },
+    Phase { id: u8, on: bool },
     Phantom { id: u8, on: bool },
     Gain { id: u8, db: f32 },
     Pan { id: u8, value: f32 },
@@ -316,6 +317,7 @@ impl Command {
             Command::Level { .. } => T_LEVEL,
             Command::Mute { .. } => T_MUTE,
             Command::Solo { .. } => T_SOLO,
+            Command::Phase { .. } => T_PHASE,
             Command::Phantom { .. } => T_PHANTOM,
             Command::Gain { .. } => T_GAIN,
             Command::Pan { .. } => T_PAN,
@@ -342,6 +344,7 @@ impl Command {
             }
             Command::Mute { id, .. }
             | Command::Solo { id, .. }
+            | Command::Phase { id, .. }
             | Command::Phantom { id, .. }
             | Command::Gain { id, .. }
             | Command::Pan { id, .. }
@@ -361,6 +364,7 @@ impl Command {
             Command::Level { id, dst, pos } => w.u8(id).u8(dst).u8(pos),
             Command::Mute { id, on }
             | Command::Solo { id, on }
+            | Command::Phase { id, on }
             | Command::Phantom { id, on } => w.u8(id).flag(on),
             Command::Gain { id, db } | Command::Limiter { id, db } => {
                 w.u8(id).u8(to_fix8_gain_db(db))
@@ -707,6 +711,7 @@ pub enum Event {
     Label { id: u8, icon: u16, text: String },
     FxSetup { id: u8, values: [u8; 3], routing: [bool; 3] },
     FxPreset { id: u8, preset: u8 },
+    FxTempo { bpm: u16 },
     Meters { values: [u8; METER_SLOTS], gain_reduction: u16 },
     MixerState(Box<MixerState>),
     SnapshotList(Vec<Option<String>>),
@@ -802,6 +807,7 @@ pub fn decode(kind: u8, payload: &[u8]) -> Option<Event> {
             id: r.u8()?,
             preset: r.u8()?,
         },
+        T_FX_TEMPO => Event::FxTempo { bpm: r.u16()? },
         T_METER_UPDATE => Event::Meters {
             values: r.array::<METER_SLOTS>()?,
             gain_reduction: r.u16()?,
@@ -1016,6 +1022,14 @@ mod tests {
         assert_eq!(
             round_trip(&Command::Phantom { id: 0, on: true }),
             Event::Phantom { id: 0, on: true }
+        );
+        assert_eq!(
+            round_trip(&Command::Phase { id: 2, on: true }),
+            Event::Phase { id: 2, on: true }
+        );
+        assert_eq!(
+            round_trip(&Command::FxTempo { bpm: 97 }),
+            Event::FxTempo { bpm: 97 }
         );
         assert_eq!(
             round_trip(&Command::Gain { id: 0, db: 45.0 }),

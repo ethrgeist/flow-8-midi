@@ -2,6 +2,7 @@ use crate::model::{
     channels::{Bus, Channel},
     flow8::FLOW8Controller,
     message::InterfaceMessage,
+    scale,
 };
 use crate::view::widgets::{
     h_slider, sync_dot, sync_label, v_slider,
@@ -16,10 +17,11 @@ const EQ_SLIDER_HEIGHT: f32 = 180.0;
 const NINE_BAND_SLIDER_HEIGHT: f32 = 160.0;
 
 pub fn view_eq(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage> {
+    let live = controller.ble_live();
     let channel_strips: Vec<Element<InterfaceMessage>> = controller
         .channels
         .iter()
-        .map(|c| build_channel_eq(c))
+        .map(|c| build_channel_eq(c, live))
         .collect();
 
     let channels_section = Row::with_children(channel_strips)
@@ -49,18 +51,25 @@ pub fn view_eq(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage> {
     .into()
 }
 
-fn build_channel_eq(channel: &Channel) -> Element<'_, InterfaceMessage> {
+fn build_channel_eq(channel: &Channel, live: bool) -> Element<'_, InterfaceMessage> {
     let ch_id = channel.id;
     let eq = &channel.four_band_eq;
 
+    let with_band = |band: usize, col: Column<'static, InterfaceMessage>| {
+        if live {
+            col.push(band_detail(channel, band))
+        } else {
+            col
+        }
+    };
     let bands = row![
-        eq_vertical_band("Lo", eq.low, eq.low_synced, move |v| InterfaceMessage::EqLow(ch_id, v)),
-        eq_vertical_band("LM", eq.low_mid, eq.low_mid_synced, move |v| InterfaceMessage::EqLowMid(ch_id, v)),
-        eq_vertical_band("HM", eq.hi_mid, eq.hi_mid_synced, move |v| InterfaceMessage::EqHiMid(ch_id, v)),
-        eq_vertical_band("Hi", eq.hi, eq.hi_synced, move |v| InterfaceMessage::EqHi(ch_id, v)),
+        with_band(0, eq_vertical_band("Lo", eq.low, eq.low_synced, move |v| InterfaceMessage::EqLow(ch_id, v))),
+        with_band(1, eq_vertical_band("LM", eq.low_mid, eq.low_mid_synced, move |v| InterfaceMessage::EqLowMid(ch_id, v))),
+        with_band(2, eq_vertical_band("HM", eq.hi_mid, eq.hi_mid_synced, move |v| InterfaceMessage::EqHiMid(ch_id, v))),
+        with_band(3, eq_vertical_band("Hi", eq.hi, eq.hi_synced, move |v| InterfaceMessage::EqHi(ch_id, v))),
     ]
     .spacing(14)
-    .align_y(iced::Alignment::End);
+    .align_y(iced::Alignment::Start);
 
     let mut header: Column<'_, InterfaceMessage> = column![text(channel.display_label()).size(13)]
         .align_x(Center);
@@ -102,6 +111,46 @@ where
     ]
     .align_x(Center)
     .spacing(2)
+}
+
+const BAND_DETAIL_WIDTH: f32 = 40.0;
+
+fn format_hz(hz: u16) -> String {
+    if hz >= 1000 {
+        format!("{:.1}k", hz as f32 / 1000.0)
+    } else {
+        format!("{}", hz)
+    }
+}
+
+/// Frequency (and Q for the mid bands) of one EQ band; Bluetooth only.
+fn band_detail(channel: &Channel, band: usize) -> Element<'static, InterfaceMessage> {
+    let ch_id = channel.id;
+    let b = band as u8;
+    let (freq, q) = channel.peq_band(band);
+    let mut col = column![
+        text(format_hz(freq)).size(10),
+        h_slider(
+            0..=255,
+            scale::peq_freq_to_slider(band, freq),
+            move |v| InterfaceMessage::EqFreq(ch_id, b, v),
+            format!("{} Hz", freq),
+        ),
+    ]
+    .align_x(Center)
+    .spacing(1)
+    .width(BAND_DETAIL_WIDTH);
+    // The outer bands are shelves (Q 0) on the mixer.
+    if q != 0 {
+        col = col.push(text(format!("Q {:.1}", scale::q_from_byte(q))).size(10));
+        col = col.push(h_slider(
+            scale::Q_BYTE_MIN..=scale::Q_BYTE_MAX,
+            q,
+            move |v| InterfaceMessage::EqQ(ch_id, b, v),
+            format!("Q {:.1}", scale::q_from_byte(q)),
+        ));
+    }
+    col.into()
 }
 
 fn build_bus_eq(bus: &Bus) -> Element<'_, InterfaceMessage> {

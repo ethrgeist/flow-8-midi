@@ -88,7 +88,7 @@ fn fader_with_meters<'a>(
 fn build_channel_strip<'a>(
     channel: &'a Channel,
     meters: &Meters,
-    can_rename: bool,
+    live: bool,
 ) -> Element<'a, InterfaceMessage> {
     let mut col = Column::new()
         .width(Fill)
@@ -99,7 +99,7 @@ fn build_channel_strip<'a>(
     col = col.push(text(channel.display_label()).size(13));
 
     let ch_id = channel.id;
-    let name_content: Element<'_, InterfaceMessage> = if can_rename {
+    let name_content: Element<'_, InterfaceMessage> = if live {
         let value = channel.name_draft.as_deref().unwrap_or(&channel.name);
         tooltip(
             text_input("Name", value)
@@ -126,7 +126,7 @@ fn build_channel_strip<'a>(
             .align_y(Center),
     );
 
-    col = add_mute_solo(col, channel);
+    col = add_mute_solo(col, channel, live);
 
     col = col.push(build_phantom_slot(channel));
 
@@ -288,6 +288,7 @@ fn build_phantom_slot(channel: &Channel) -> Element<'_, InterfaceMessage> {
 fn add_mute_solo<'a>(
     column: Column<'a, InterfaceMessage>,
     channel: &'a Channel,
+    live: bool,
 ) -> Column<'a, InterfaceMessage> {
     let mute_btn = {
         let btn = button(text("M").size(12))
@@ -311,16 +312,33 @@ fn add_mute_solo<'a>(
         }
     };
 
-    column.push(
-        row![
-            sync_dot(channel.mute_synced),
-            mute_btn,
-            sync_dot(channel.solo_synced),
-            solo_btn,
-        ]
-        .align_y(Center)
-        .spacing(2),
-    )
+    let mut buttons = row![
+        sync_dot(channel.mute_synced),
+        mute_btn,
+        sync_dot(channel.solo_synced),
+        solo_btn,
+    ]
+    .align_y(Center)
+    .spacing(2);
+
+    // Polarity invert has no MIDI control; offered while the Bluetooth link is live.
+    if live && channel.has_gain() {
+        let btn = button(text("\u{00D8}").size(12))
+            .on_press(InterfaceMessage::Phase(channel.id))
+            .padding([4, 8])
+            .style(if channel.phase { button::primary } else { button::secondary });
+        buttons = buttons.push(Space::new().width(2)).push(
+            tooltip(
+                btn,
+                container(text("Invert polarity (phase)").size(11))
+                    .padding(6)
+                    .style(container::rounded_box),
+                Position::Top,
+            )
+            .gap(4),
+        );
+    }
+    column.push(buttons)
 }
 
 const PHONES_BAR_COLOR: iced::Color = iced::Color::from_rgb(0.3, 0.6, 1.0);
