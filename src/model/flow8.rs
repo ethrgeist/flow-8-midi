@@ -104,6 +104,8 @@ pub struct FLOW8Controller {
     pub snapshot_resync_at: Option<Instant>,
     /// Snapshots page is in manage mode (clicking a slot selects it).
     pub snapshot_manage: bool,
+    /// Output whose level the output meter shows (protocol ID).
+    pub meter_output: u8,
     /// Firmware build and protocol version reported by the mixer.
     pub mixer_version: Option<(u16, u16)>,
     /// Setup-menu options from the last full mixer state.
@@ -299,6 +301,7 @@ impl FLOW8Controller {
             fx_muted: false,
             snapshot_resync_at: None,
             snapshot_manage: false,
+            meter_output: crate::service::ble_protocol::ID_MAIN,
             mixer_version: None,
             mixer_settings: None,
             snapshot_selected: None,

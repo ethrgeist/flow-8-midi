@@ -162,7 +162,7 @@ Three bus strips are displayed to the right of the input channels:
 | **Monitor 1** | Level (vertical slider), Limiter (horizontal slider) |
 | **Monitor 2** | Level (vertical slider), Limiter (horizontal slider) |
 
-The **Main** bus shows a stereo level meter while the Bluetooth link is live. Below it, a **Phones** card shows the headphone volume as set by the knob on the mixer (display only — the FLOW 8 has no MIDI control for it).
+The **Main** bus shows a stereo level meter while the Bluetooth link is live. To meter **Mon 1** or **Mon 2** instead, click the **Meter** button above that bus's fader; the meter moves to it (the mixer meters one output at a time). Below it, a **Phones** card shows the headphone volume as set by the knob on the mixer (display only — the FLOW 8 has no MIDI control for it).
 
 ***
 
@@ -175,6 +175,8 @@ Each input channel has a 4-band EQ with four vertical sliders: **Lo**, **LM** (L
 The center position means flat (no boost/cut). Sliding up boosts the frequency, sliding down cuts it.
 
 While the Bluetooth link is live, each band also shows its **frequency** with a slider below it (Lo 20–200 Hz, LM 200 Hz–1.5 kHz, HM 1.5–8 kHz, Hi 8–18 kHz). The two mid bands additionally have a **Q** slider (0.3–20; higher is narrower). The outer bands are shelving filters.
+
+The **Preset** list under each channel name applies a starting point for a common source (Flat, dynamic or condenser vocal, acoustic or electric guitar, bass, kick drum). A preset sets the channel's low cut, compressor and EQ gains in one go; adjust from there. **Flat** switches the low cut and compressor off and centres the EQ.
 
 ### 5.2 9-Band Bus EQ
 

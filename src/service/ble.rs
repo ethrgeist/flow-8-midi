@@ -497,8 +497,9 @@ pub fn write_channel_label(
     conn.write(&proto::channel_label(id, icon, name))
 }
 
-pub fn request_meters(conn: &BleConnection) -> Result<(), String> {
-    conn.write(&proto::meter_request(proto::ID_MAIN))
+/// Subscribe to meters for all inputs plus one output (Main, Mon 1 or Mon 2).
+pub fn request_meters(conn: &BleConnection, output_id: u8) -> Result<(), String> {
+    conn.write(&proto::meter_request(output_id))
 }
 
 pub fn disconnect(conn: &BleConnection) {

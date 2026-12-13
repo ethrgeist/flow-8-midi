@@ -41,6 +41,8 @@ pub fn match_midi_command(
         | InterfaceMessage::FxRouting(..)
         | InterfaceMessage::FxMonSend(..)
         | InterfaceMessage::SnapshotManage(_)
+        | InterfaceMessage::MeterSource(_)
+        | InterfaceMessage::ApplyInputPreset(..)
         | InterfaceMessage::SnapshotSelect(_)
         | InterfaceMessage::SnapshotNameInput(_)
         | InterfaceMessage::SnapshotSave(..)

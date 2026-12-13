@@ -2,6 +2,7 @@ use crate::model::{
     channels::{Bus, Channel},
     flow8::FLOW8Controller,
     message::InterfaceMessage,
+    presets::PresetChoice,
     scale,
 };
 use crate::view::widgets::{
@@ -9,7 +10,7 @@ use crate::view::widgets::{
     format_eq, format_limiter,
 };
 use iced::{
-    widget::{column, container, row, text, Column, Row, Space},
+    widget::{column, container, pick_list, row, text, Column, Row, Space},
     Center, Element, Fill,
 };
 
@@ -76,6 +77,14 @@ fn build_channel_eq(channel: &Channel, live: bool) -> Element<'_, InterfaceMessa
     if !channel.name.is_empty() {
         header = header.push(text(&channel.name).size(11));
     }
+    header = header.push(
+        pick_list(PresetChoice::all(), channel.input_preset.map(PresetChoice), move |p: PresetChoice| {
+            InterfaceMessage::ApplyInputPreset(ch_id, p.0)
+        })
+        .placeholder("Preset")
+        .text_size(11)
+        .padding([2, 6]),
+    );
 
     let content = column![
         header,

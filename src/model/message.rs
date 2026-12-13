@@ -52,6 +52,11 @@ pub enum InterfaceMessage {
     FxMute,
     TapTempo,
 
+    /// Output shown on the output meter (protocol ID: Main, Mon 1 or Mon 2).
+    MeterSource(u8),
+    /// Apply one of `presets::INPUT_PRESETS` to an input channel.
+    ApplyInputPreset(ChannelId, usize),
+
     LoadSnapshot(u8),
     /// Switch the Snapshots page between loading and managing slots.
     SnapshotManage(bool),

@@ -20,7 +20,7 @@ use service::midi::{
 };
 use service::midi_mapper::match_midi_command;
 use service::sysex_parser;
-use model::{flow8::FLOW8Controller, message::InterfaceMessage, page::Page, scale};
+use model::{flow8::FLOW8Controller, message::InterfaceMessage, page::Page, presets, scale};
 
 use iced::{
     widget::{column, scrollable},
@@ -244,6 +244,21 @@ fn subscription(_controller: &FLOW8Controller) -> Subscription<InterfaceMessage>
 }
 
 fn update(controller: &mut FLOW8Controller, message: InterfaceMessage) {
+    // A preset is a bundle of ordinary parameter changes.
+    if let InterfaceMessage::ApplyInputPreset(ch, index) = message {
+        let Some(channel) = controller.channels.get(ch as usize) else {
+            return;
+        };
+        let Some(preset) = presets::INPUT_PRESETS.get(index) else {
+            return;
+        };
+        log!("[APP] Applying preset \"{}\" to channel {}", preset.name, ch + 1);
+        for m in preset.messages(channel) {
+            update(controller, m);
+        }
+        controller.channels[ch as usize].input_preset = Some(index);
+        return;
+    }
     if is_local_edit(&message) {
         controller.last_local_edit = Some(std::time::Instant::now());
     }
@@ -385,7 +400,7 @@ fn maintain_live_link(controller: &mut FLOW8Controller) {
         if let Ok(guard) = controller.ble_connection.lock() {
             if let Some(conn) = guard.as_ref() {
                 log_debug!("[BLE] Requesting meters");
-                if let Err(e) = ble::request_meters(conn) {
+                if let Err(e) = ble::request_meters(conn, controller.meter_output) {
                     log_warn!("[BLE] Meter request failed: {}", e);
                 }
             }
@@ -505,6 +520,7 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             let c = &mut controller.channels[ch as usize];
             c.channel_strip.low_cut = value;
             c.channel_strip.low_cut_synced = true;
+            c.input_preset = None;
             if value > 0 {
                 c.low_cut_hz = scale::cc_to_lowcut_hz(value);
             }
@@ -513,6 +529,7 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             let c = &mut controller.channels[ch as usize];
             c.channel_strip.compressor = value;
             c.channel_strip.compressor_synced = true;
+            c.input_preset = None;
         }
         InterfaceMessage::PhantomPower(ch) => {
             let now = std::time::Instant::now();
@@ -570,21 +587,25 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             let c = &mut controller.channels[ch as usize];
             c.four_band_eq.low = value;
             c.four_band_eq.low_synced = true;
+            c.input_preset = None;
         }
         InterfaceMessage::EqLowMid(ch, value) => {
             let c = &mut controller.channels[ch as usize];
             c.four_band_eq.low_mid = value;
             c.four_band_eq.low_mid_synced = true;
+            c.input_preset = None;
         }
         InterfaceMessage::EqHiMid(ch, value) => {
             let c = &mut controller.channels[ch as usize];
             c.four_band_eq.hi_mid = value;
             c.four_band_eq.hi_mid_synced = true;
+            c.input_preset = None;
         }
         InterfaceMessage::EqHi(ch, value) => {
             let c = &mut controller.channels[ch as usize];
             c.four_band_eq.hi = value;
             c.four_band_eq.hi_synced = true;
+            c.input_preset = None;
         }
 
         InterfaceMessage::EqFreq(ch, band, pos) | InterfaceMessage::EqQ(ch, band, pos) => {
@@ -835,6 +856,15 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             controller.mark_all_unsynced();
             controller.snapshot_resync_at = Some(std::time::Instant::now());
         }
+        InterfaceMessage::MeterSource(id) => {
+            if controller.meter_output != id {
+                controller.meter_output = id;
+                // Fresh meters for the new output are requested on the next tick.
+                controller.meters = Default::default();
+                controller.ble_last_meter_request = None;
+            }
+        }
+        InterfaceMessage::ApplyInputPreset(..) => {}
         InterfaceMessage::SnapshotManage(on) => {
             controller.snapshot_manage = on;
             controller.snapshot_selected = None;

@@ -4,7 +4,7 @@ use crate::model::{
     message::InterfaceMessage,
 };
 use crate::model::scale::fader_pos_to_db;
-use crate::service::ble_protocol::{input_meter_slots, OUTPUT_METER_SLOTS};
+use crate::service::ble_protocol::{input_meter_slots, ID_MAIN, ID_MON1, ID_MON2, OUTPUT_METER_SLOTS};
 use crate::view::widgets::{
     gr_light, h_slider, meter_bars, GR_LIGHT_SIZE, sync_dot, sync_label, v_slider, FADER_RANGE,
     format_gain, format_level, format_pan, format_comp, format_lowcut, format_limiter,
@@ -40,7 +40,7 @@ pub fn view_mixer(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage>
         .iter()
         .filter(|b| b.bus_type != BusType::Fx)
         .map(|b| {
-            let strip = build_bus_strip(b, &controller.meters);
+            let strip = build_bus_strip(b, &controller.meters, controller.meter_output);
             match (b.bus_type, controller.headphone_level) {
                 (BusType::Main, Some(pos)) => column![strip, build_phones_card(pos)]
                     .spacing(3)
@@ -391,7 +391,11 @@ fn build_phones_card(pos: u8) -> Element<'static, InterfaceMessage> {
     .into()
 }
 
-fn build_bus_strip<'a>(bus: &'a Bus, meters: &Meters) -> Element<'a, InterfaceMessage> {
+/// Protocol IDs of the outputs the output meter can show, by bus index.
+const METER_OUTPUTS: [u8; 3] = [ID_MAIN, ID_MON1, ID_MON2];
+const METER_BUTTON_HEIGHT: f32 = 20.0;
+
+fn build_bus_strip<'a>(bus: &'a Bus, meters: &Meters, meter_output: u8) -> Element<'a, InterfaceMessage> {
     let mut col = Column::new()
         .width(Fill)
         .align_x(Center)
@@ -403,6 +407,28 @@ fn build_bus_strip<'a>(bus: &'a Bus, meters: &Meters) -> Element<'a, InterfaceMe
 
     col = col.push(text(bus.label()).size(14));
 
+    // Main, Mon 1 and Mon 2 share one output meter; the others can switch to it.
+    let output_id = METER_OUTPUTS.get(bus_idx as usize).copied();
+    let metered = output_id == Some(meter_output);
+    if let Some(id) = output_id.filter(|_| meters.available()) {
+        let slot: Element<'_, InterfaceMessage> = if metered {
+            Space::new().into()
+        } else {
+            tooltip(
+                button(text("Meter").size(10))
+                    .on_press(InterfaceMessage::MeterSource(id))
+                    .padding([1, 8])
+                    .style(button::secondary),
+                container(text("Show this output on the level meter").size(11))
+                    .padding(6)
+                    .style(container::rounded_box),
+                Position::Top,
+            )
+            .into()
+        };
+        col = col.push(container(slot).height(Length::Fixed(METER_BUTTON_HEIGHT)));
+    }
+
     col = col.push(
         column![
             sync_label("Level", 12.0, bus.bus_strip.level_synced),
@@ -411,7 +437,7 @@ fn build_bus_strip<'a>(bus: &'a Bus, meters: &Meters) -> Element<'a, InterfaceMe
                     InterfaceMessage::BusLevel(bus_idx, bus_id, v)
                 }, format_level(bus.bus_strip.level)),
                 meters,
-                if bus.bus_type == BusType::Main { &OUTPUT_METER_SLOTS } else { &[] },
+                if metered { &OUTPUT_METER_SLOTS } else { &[] },
                 BUS_FADER_HEIGHT,
                 None,
             ),
