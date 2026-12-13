@@ -34,6 +34,12 @@ pub fn match_midi_command(
         | InterfaceMessage::BleRequestDump
         | InterfaceMessage::ChannelNameInput(..)
         | InterfaceMessage::ChannelNameSubmit(_)
+        // Bluetooth-only controls.
+        | InterfaceMessage::EqFreq(..)
+        | InterfaceMessage::EqQ(..)
+        | InterfaceMessage::Phase(_)
+        | InterfaceMessage::FxRouting(..)
+        | InterfaceMessage::FxMonSend(..)
         | InterfaceMessage::SyncIntervalChanged(_) => {}
 
         #[cfg(any(debug_assertions, feature = "dev-tools"))]

@@ -4,7 +4,8 @@ use crate::model::{
     message::InterfaceMessage,
 };
 use crate::view::widgets::{
-    sync_label, v_slider, h_slider, format_level, format_percent, FADER_RANGE, UNSYNCED_COLOR,
+    sync_label, v_slider, h_slider, format_level, format_pan, format_percent, FADER_RANGE,
+    UNSYNCED_COLOR,
 };
 use iced::{
     widget::{button, column, container, row, text, tooltip, Column, Row, Space},
@@ -30,13 +31,14 @@ const MUTE_COLOR: iced::Color = iced::Color {
 pub fn view_fx(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage> {
     let fx_buses: Vec<&Bus> = controller.buses.iter().filter(|b| b.bus_type == BusType::Fx).collect();
 
-    let fx1_col = build_fx_slot_column(&controller.fx_slots[0]);
-    let fx2_col = build_fx_slot_column(&controller.fx_slots[1]);
+    let live = controller.ble_live();
+    let fx1_col = build_fx_slot_column(&controller.fx_slots[0], fx_buses.first().copied(), live);
+    let fx2_col = build_fx_slot_column(&controller.fx_slots[1], fx_buses.get(1).copied(), live);
 
     let fx1_bus_col = build_fx_bus_fader(fx_buses.first().copied());
     let fx2_bus_col = build_fx_bus_fader(fx_buses.get(1).copied());
 
-    let tap_tempo = build_tap_tempo_btn();
+    let tap_tempo = build_tap_tempo_btn(if live { controller.fx_tempo } else { None });
     let mute_btn = build_mute_btn(controller.fx_muted);
 
     let slots_row = row![
@@ -65,7 +67,59 @@ pub fn view_fx(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage> {
     .into()
 }
 
-fn build_fx_slot_column(fx: &FxSlot) -> Element<'_, InterfaceMessage> {
+/// Pan, output assignment and returns into the monitors; Bluetooth only.
+fn build_fx_routing<'a>(fx: &'a FxSlot, bus: Option<&'a Bus>) -> Element<'a, InterfaceMessage> {
+    let fx_id = fx.id;
+    let mut col = Column::new().spacing(6).width(Fill);
+
+    if let Some(bus) = bus {
+        let (bus_idx, bus_id) = (bus.index, bus.id);
+        col = col.push(
+            row![
+                text("Pan").size(12).width(80),
+                h_slider(0..=127, bus.bus_strip.balance, move |v| {
+                    InterfaceMessage::BusBalance(bus_idx, bus_id, v)
+                }, format_pan(bus.bus_strip.balance)),
+            ]
+            .align_y(Center)
+            .spacing(8),
+        );
+    }
+
+    let mut outputs = row![text("Outputs").size(12).width(80)].align_y(Center).spacing(4);
+    for (idx, label) in ["Main", "Mon 1", "Mon 2"].into_iter().enumerate() {
+        let on = fx.routing[idx];
+        outputs = outputs.push(
+            button(text(label).size(11).center())
+                .on_press(InterfaceMessage::FxRouting(fx_id, idx as u8))
+                .padding([4, 8])
+                .width(Fill)
+                .style(if on { button::primary } else { button::secondary }),
+        );
+    }
+    col = col.push(outputs);
+
+    for (mon, label) in ["To Mon 1", "To Mon 2"].into_iter().enumerate() {
+        let pos = fx.mon_sends[mon];
+        col = col.push(
+            row![
+                text(label).size(12).width(80),
+                h_slider(FADER_RANGE, pos, move |v| {
+                    InterfaceMessage::FxMonSend(fx_id, mon as u8, v)
+                }, format_level(pos)),
+            ]
+            .align_y(Center)
+            .spacing(8),
+        );
+    }
+    col.into()
+}
+
+fn build_fx_slot_column<'a>(
+    fx: &'a FxSlot,
+    bus: Option<&'a Bus>,
+    live: bool,
+) -> Element<'a, InterfaceMessage> {
     let fx_id = fx.id;
     let info = fx.preset_info();
     let is_on = fx.param2_is_on();
@@ -84,7 +138,7 @@ fn build_fx_slot_column(fx: &FxSlot) -> Element<'_, InterfaceMessage> {
 
     let param2_toggle = build_param2_toggle(fx_id, info.param2_off, info.param2_on, is_on, fx.param2_synced);
 
-    let content = column![
+    let mut content = column![
         text(format!("FX {}", fx_id + 1)).size(15),
         Space::new().height(6),
         preset_grid,
@@ -96,6 +150,11 @@ fn build_fx_slot_column(fx: &FxSlot) -> Element<'_, InterfaceMessage> {
     .padding([12, 10])
     .width(Fill)
     .spacing(2);
+    if live {
+        content = content
+            .push(Space::new().height(10))
+            .push(build_fx_routing(fx, bus));
+    }
 
     container(content)
         .style(container::rounded_box)
@@ -246,11 +305,15 @@ fn build_param2_toggle<'a>(
         .into()
 }
 
-fn build_tap_tempo_btn() -> Element<'static, InterfaceMessage> {
-    let tap_btn = button(text("FX 2 TAP TEMPO").size(12).center())
+fn build_tap_tempo_btn(bpm: Option<u16>) -> Element<'static, InterfaceMessage> {
+    let label = match bpm {
+        Some(bpm) => format!("FX 2 TAP TEMPO \u{00B7} {} BPM", bpm),
+        None => "FX 2 TAP TEMPO".to_string(),
+    };
+    let tap_btn = button(text(label).size(12).center())
         .on_press(InterfaceMessage::TapTempo)
         .padding([8, 20])
-        .width(180)
+        .width(240)
         .style(button::secondary);
 
     tooltip(
