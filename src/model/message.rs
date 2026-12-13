@@ -12,6 +12,8 @@ pub enum InterfaceMessage {
     Mute(ChannelId, bool),
     Solo(ChannelId, bool),
     Gain(ChannelId, u8),
+    /// Levels, sends and bus levels carry fader positions (0..255); everything
+    /// else carries MIDI CC values (0..127).
     Level(ChannelId, u8),
     Balance(ChannelId, u8),
     LowCut(ChannelId, u8),

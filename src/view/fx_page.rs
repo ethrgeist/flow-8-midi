@@ -3,7 +3,9 @@ use crate::model::{
     flow8::FLOW8Controller,
     message::InterfaceMessage,
 };
-use crate::view::widgets::{sync_label, v_slider, h_slider, format_level, format_percent, UNSYNCED_COLOR};
+use crate::view::widgets::{
+    sync_label, v_slider, h_slider, format_level, format_percent, FADER_RANGE, UNSYNCED_COLOR,
+};
 use iced::{
     widget::{button, column, container, row, text, tooltip, Column, Row, Space},
     Center, Element, Fill,
@@ -111,7 +113,7 @@ fn build_fx_bus_fader(bus: Option<&Bus>) -> Element<'_, InterfaceMessage> {
             text(bus.label()).size(12),
             Space::new().height(4),
             sync_label("Level", 10.0, bus.bus_strip.level_synced),
-            v_slider(1..=127, bus.bus_strip.level, FX_BUS_FADER_HEIGHT, move |v| {
+            v_slider(FADER_RANGE, bus.bus_strip.level, FX_BUS_FADER_HEIGHT, move |v| {
                 InterfaceMessage::BusLevel(bus_idx, bus_id, v)
             }, format_level(bus.bus_strip.level)),
         ]

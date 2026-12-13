@@ -1,4 +1,4 @@
-use crate::model::{flow8::Meters, message::InterfaceMessage};
+use crate::model::{flow8::Meters, message::InterfaceMessage, scale::fader_pos_to_db};
 use iced::{
     widget::{container, progress_bar, row, slider, text, tooltip, vertical_slider, Row},
     Background, Border, Center, Element,
@@ -124,8 +124,6 @@ pub fn meter_bars<'a>(meters: &Meters, slots: &[usize], height: f32) -> Element<
 // ── CC → display value conversions ────────────────────────────────────
 // Ranges from FLOW 8 MIDI Implementation Chart
 
-const LEVEL_DB_MIN: f32 = -70.0;
-const LEVEL_DB_MAX: f32 = 10.0;
 const GAIN_MIN: f32 = -20.0;
 const GAIN_MAX: f32 = 60.0;
 const EQ_MIN: f32 = -15.0;
@@ -139,12 +137,15 @@ fn cc_to_range(cc: u8, cc_max: u8, min: f32, max: f32) -> f32 {
     min + (cc as f32 / cc_max as f32) * (max - min)
 }
 
-pub fn format_level(cc: u8) -> String {
-    if cc == 0 {
+/// Slider range for levels and sends (fader positions, 0 = off).
+pub const FADER_RANGE: RangeInclusive<u8> = 0..=255;
+
+/// Level or send from its fader position.
+pub fn format_level(pos: u8) -> String {
+    if pos == 0 {
         return "OFF".to_string();
     }
-    let db = LEVEL_DB_MIN + ((cc as f32 - 1.0) / 126.0) * (LEVEL_DB_MAX - LEVEL_DB_MIN);
-    format!("{:.1} dB", db)
+    format!("{:.1} dB", fader_pos_to_db(pos))
 }
 
 pub fn format_gain(cc: u8) -> String {
@@ -185,8 +186,8 @@ pub fn format_comp(cc: u8) -> String {
     format!("{}%", pct)
 }
 
-pub fn format_send(cc: u8) -> String {
-    format_level(cc)
+pub fn format_send(pos: u8) -> String {
+    format_level(pos)
 }
 
 pub fn format_percent(cc: u8) -> String {

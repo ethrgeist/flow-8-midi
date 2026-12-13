@@ -1,5 +1,6 @@
 use crate::service::midi::{send_cc, send_note_on, send_program_change};
 use crate::model::message::InterfaceMessage;
+use crate::model::scale::fader_pos_to_cc;
 use midir::MidiOutputConnection;
 
 /// Maps InterfaceMessage events to MIDI commands.
@@ -46,7 +47,7 @@ pub fn match_midi_command(
         InterfaceMessage::Mute(ch, value) => send_cc(conn, ch, 5, if !value { 127 } else { 0 }),
         InterfaceMessage::Solo(ch, value) => send_cc(conn, ch, 6, if !value { 127 } else { 0 }),
         InterfaceMessage::Gain(ch, value) => send_cc(conn, ch, 8, value),
-        InterfaceMessage::Level(ch, value) => send_cc(conn, ch, 7, value),
+        InterfaceMessage::Level(ch, pos) => send_cc(conn, ch, 7, fader_pos_to_cc(pos)),
         InterfaceMessage::Balance(ch, value) => send_cc(conn, ch, 10, value),
         InterfaceMessage::LowCut(ch, value) => send_cc(conn, ch, 9, value),
         InterfaceMessage::Compressor(ch, value) => send_cc(conn, ch, 11, value),
@@ -59,13 +60,16 @@ pub fn match_midi_command(
         InterfaceMessage::EqHi(ch, value) => send_cc(conn, ch, 4, value),
 
         // --- Channel Sends ---
-        InterfaceMessage::SendMon1(ch, value) => send_cc(conn, ch, 14, value),
-        InterfaceMessage::SendMon2(ch, value) => send_cc(conn, ch, 15, value),
-        InterfaceMessage::SendFx1(ch, value) => send_cc(conn, ch, 16, value),
-        InterfaceMessage::SendFx2(ch, value) => send_cc(conn, ch, 17, value),
+        // Levels and sends are fader positions (0..255) in the model.
+        InterfaceMessage::SendMon1(ch, pos) => send_cc(conn, ch, 14, fader_pos_to_cc(pos)),
+        InterfaceMessage::SendMon2(ch, pos) => send_cc(conn, ch, 15, fader_pos_to_cc(pos)),
+        InterfaceMessage::SendFx1(ch, pos) => send_cc(conn, ch, 16, fader_pos_to_cc(pos)),
+        InterfaceMessage::SendFx2(ch, pos) => send_cc(conn, ch, 17, fader_pos_to_cc(pos)),
 
         // --- Buses (MIDI Ch = bus_id: Main=7, Mon1=8, Mon2=9, FX1=10, FX2=11) ---
-        InterfaceMessage::BusLevel(_, bus_id, value) => send_cc(conn, bus_id, 7, value),
+        InterfaceMessage::BusLevel(_, bus_id, pos) => {
+            send_cc(conn, bus_id, 7, fader_pos_to_cc(pos))
+        }
         InterfaceMessage::BusBalance(_, bus_id, value) => send_cc(conn, bus_id, 10, value),
         InterfaceMessage::BusLimiter(_, bus_id, value) => send_cc(conn, bus_id, 8, value),
         InterfaceMessage::BusNineBandEq(_, bus_id, band_index, value) => {

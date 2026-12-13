@@ -6,7 +6,7 @@ use crate::model::{
 use crate::model::scale::fader_pos_to_db;
 use crate::service::ble_protocol::{input_meter_slots, OUTPUT_METER_SLOTS};
 use crate::view::widgets::{
-    h_slider, meter_bars, sync_dot, sync_label, v_slider,
+    h_slider, meter_bars, sync_dot, sync_label, v_slider, FADER_RANGE,
     format_gain, format_level, format_pan, format_comp, format_lowcut, format_limiter,
 };
 use iced::{
@@ -146,7 +146,7 @@ fn build_channel_strip<'a>(
         column![
             sync_label("Level", 12.0, strip.level_synced),
             fader_with_meters(
-                v_slider(1..=127, strip.level, FADER_HEIGHT, move |v| {
+                v_slider(FADER_RANGE, strip.level, FADER_HEIGHT, move |v| {
                     InterfaceMessage::Level(ch_id, v)
                 }, format_level(strip.level)),
                 meters,
@@ -380,7 +380,7 @@ fn build_bus_strip<'a>(bus: &'a Bus, meters: &Meters) -> Element<'a, InterfaceMe
         column![
             sync_label("Level", 12.0, bus.bus_strip.level_synced),
             fader_with_meters(
-                v_slider(1..=127, bus.bus_strip.level, BUS_FADER_HEIGHT, move |v| {
+                v_slider(FADER_RANGE, bus.bus_strip.level, BUS_FADER_HEIGHT, move |v| {
                     InterfaceMessage::BusLevel(bus_idx, bus_id, v)
                 }, format_level(bus.bus_strip.level)),
                 meters,

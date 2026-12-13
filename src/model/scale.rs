@@ -1,8 +1,9 @@
 //! Value scales shared by the MIDI (CC 0..127), SysEx and BLE paths.
 //!
-//! The app model stores every parameter as a MIDI CC value because control goes out
-//! over MIDI. Values read back from the mixer (SysEx dump or BLE) are converted with
-//! the functions here, so all sources land on the same CC for the same mixer state.
+//! The app model stores levels and sends as fader positions (0..255, the mixer's own
+//! resolution, see [`fader_pos_to_db`]) and every other parameter as a MIDI CC value.
+//! Values read back from the mixer (SysEx dump or BLE) and sent out over MIDI are
+//! converted with the functions here, so all paths agree on the same mixer state.
 
 /// Level / send range of the MIDI implementation chart (CC 1..127, CC 0 = off).
 pub const LEVEL_DB_MIN: f32 = -70.0;
@@ -44,6 +45,46 @@ pub fn lowcut_hz_to_cc(hz: f32) -> u8 {
     range_to_cc(hz, LOWCUT_HZ_MIN, LOWCUT_HZ_MAX)
 }
 
+/// Inverse of [`range_to_cc`].
+pub fn cc_to_range(cc: u8, min: f32, max: f32) -> f32 {
+    min + cc.min(127) as f32 / 127.0 * (max - min)
+}
+
+/// App compressor value 0..100 (%) → amount 0..1.
+pub fn percent_to_unit(percent: u8) -> f32 {
+    percent.min(100) as f32 / 100.0
+}
+
+pub fn cc_to_lowcut_hz(cc: u8) -> u16 {
+    cc_to_range(cc, LOWCUT_HZ_MIN, LOWCUT_HZ_MAX).round() as u16
+}
+
+/// Lowest level a fader position above 0 represents; anything below is off.
+const FADER_DB_FLOOR: f32 = -90.0;
+
+/// Inverse of [`fader_pos_to_db`]: nearest fader position for a level in dB.
+pub fn db_to_fader_pos(db: f32) -> u8 {
+    if db <= FADER_DB_FLOOR {
+        return 0;
+    }
+    let db = db.min(LEVEL_DB_MAX);
+    let f = if db >= -10.0 {
+        (db + 30.0) / 40.0
+    } else if db >= -30.0 {
+        (db + 50.0) / 80.0
+    } else if db >= -60.0 {
+        (db + 70.0) / 160.0
+    } else {
+        (db + 90.0) / 480.0
+    };
+    (f * 255.0).round().clamp(1.0, 255.0) as u8
+}
+
+/// Fader position → CC level/send value (for MIDI).
+pub fn fader_pos_to_cc(pos: u8) -> u8 {
+    level_db_to_cc(fader_pos_to_db(pos))
+}
+
 /// FLOW 8 fader law used by the BLE protocol for levels, sends and meters.
 ///
 /// A one-byte position `p` (0..255) maps to dB in four linear segments; `p = 0` is
@@ -77,6 +118,30 @@ mod tests {
         assert!((fader_pos_to_db(128) - -9.92).abs() < 0.01);
         assert!(fader_pos_to_db(191).abs() < 0.1);
         assert!((fader_pos_to_db(255) - 10.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn fader_law_inverse() {
+        assert_eq!(db_to_fader_pos(f32::NEG_INFINITY), 0);
+        for pos in 1..=255u8 {
+            assert_eq!(db_to_fader_pos(fader_pos_to_db(pos)), pos);
+        }
+        assert_eq!(db_to_fader_pos(-95.0), 0);
+        assert_eq!(fader_pos_to_cc(0), 0);
+        assert_eq!(fader_pos_to_cc(255), 127);
+        // MIDI CC is monotonic in the fader position.
+        for pos in 1..=255u8 {
+            assert!(fader_pos_to_cc(pos) >= fader_pos_to_cc(pos - 1));
+        }
+    }
+
+    #[test]
+    fn range_inverse() {
+        for cc in 0..=127u8 {
+            assert_eq!(range_to_cc(cc_to_range(cc, GAIN_DB_MIN, GAIN_DB_MAX), GAIN_DB_MIN, GAIN_DB_MAX), cc);
+            assert_eq!(lowcut_hz_to_cc(cc_to_lowcut_hz(cc) as f32), cc);
+        }
+        assert_eq!(unit_to_percent(percent_to_unit(42)), 42);
     }
 
     #[test]

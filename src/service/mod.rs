@@ -3,6 +3,7 @@ pub mod ble_protocol;
 #[cfg(windows)]
 pub mod ble_win32;
 pub mod ble_live;
+pub mod ble_out;
 pub mod midi;
 pub mod midi_mapper;
 pub mod sysex_parser;

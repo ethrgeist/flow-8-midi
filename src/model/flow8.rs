@@ -11,6 +11,7 @@ use super::channels::{
 };
 use super::page::Page;
 use crate::service::ble::{BleConnection, BleStatus};
+use crate::service::ble_out::BleWriter;
 use crate::service::ble_protocol::{Reassembler, METER_SLOTS};
 #[cfg(any(debug_assertions, feature = "dev-tools"))]
 use crate::service::sysex_calibration::CalibrationState;
@@ -101,6 +102,16 @@ pub struct FLOW8Controller {
     pub headphone_level: Option<u8>,
     pub fx_muted: bool,
     pub snapshot_resync_at: Option<Instant>,
+    /// Sends parameter changes over Bluetooth while the live link is up.
+    pub ble_writer: Option<BleWriter>,
+    /// A full mixer state was received over Bluetooth, so values that edits must send
+    /// back unchanged (EQ frequencies, FX routing) are known.
+    pub ble_state_known: bool,
+    /// FX tempo in BPM, from the mixer or tapped in the app.
+    pub fx_tempo: Option<u16>,
+    pub tap_last: Option<Instant>,
+    /// The last tap set a new tempo (as opposed to starting a new measurement).
+    pub tap_tempo_fresh: bool,
     #[cfg(any(debug_assertions, feature = "dev-tools"))]
     pub calibration: CalibrationState,
 }
@@ -269,6 +280,11 @@ impl FLOW8Controller {
             headphone_level: None,
             fx_muted: false,
             snapshot_resync_at: None,
+            ble_writer: None,
+            ble_state_known: false,
+            fx_tempo: None,
+            tap_last: None,
+            tap_tempo_fresh: false,
             #[cfg(any(debug_assertions, feature = "dev-tools"))]
             calibration: CalibrationState::new(),
         }

@@ -33,6 +33,7 @@ pub const T_FX_SETUP: u8 = 0x11;
 pub const T_COMPRESSOR: u8 = 0x13;
 pub const T_LIMITER: u8 = 0x14;
 pub const T_PHANTOM: u8 = 0x15;
+pub const T_FX_TEMPO: u8 = 0x40;
 pub const T_SNAPSHOT_LOAD: u8 = 0x20;
 pub const T_METER_REQUEST: u8 = 0x21;
 pub const T_METER_UPDATE: u8 = 0x22;
@@ -221,6 +222,182 @@ fn fix8_gain_db(b: u8) -> f32 {
     b as f32 / 2.0 - 60.0
 }
 
+fn to_fix8_pan(v: f32) -> u8 {
+    ((v.clamp(-1.0, 1.0) * 127.0).round() + 127.0) as u8
+}
+
+fn to_fix8_unit(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn to_fix8_eq_db(db: f32) -> u8 {
+    ((db.clamp(-15.0, 15.0) / 15.0 * 127.0).round() + 127.0) as u8
+}
+
+fn to_fix8_gain_db(db: f32) -> u8 {
+    ((db + 60.0) * 2.0).round().clamp(0.0, 255.0) as u8
+}
+
+// ── Field writer ───────────────────────────────────────────────────────
+
+/// Mirror of [`Reader`]: packs fields the way the mixer expects them.
+#[derive(Default)]
+struct Writer {
+    out: Vec<u8>,
+    bit_at: Option<usize>,
+    bit_mask: u16,
+}
+
+impl Writer {
+    fn u8(mut self, v: u8) -> Self {
+        self.bit_at = None;
+        self.out.push(v);
+        self
+    }
+
+    fn i8(self, v: i8) -> Self {
+        self.u8(v as u8)
+    }
+
+    fn u16(self, v: u16) -> Self {
+        let [hi, lo] = v.to_be_bytes();
+        self.u8(hi).u8(lo)
+    }
+
+    fn flag(mut self, on: bool) -> Self {
+        let at = match self.bit_at {
+            Some(at) => at,
+            None => {
+                self.out.push(0);
+                self.bit_mask = 1;
+                self.out.len() - 1
+            }
+        };
+        if on {
+            self.out[at] |= self.bit_mask as u8;
+        }
+        self.bit_mask <<= 1;
+        self.bit_at = if self.bit_mask == 0x100 { None } else { Some(at) };
+        self
+    }
+
+    fn frame(self, kind: u8) -> Vec<u8> {
+        frame(kind, &self.out)
+    }
+}
+
+// ── Commands (app → mixer) ─────────────────────────────────────────────
+
+/// A parameter change sent to the mixer. Values use the same units as [`Event`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    Level { id: u8, dst: u8, pos: u8 },
+    Mute { id: u8, on: bool },
+    Solo { id: u8, on: bool },
+    Phantom { id: u8, on: bool },
+    Gain { id: u8, db: f32 },
+    Pan { id: u8, value: f32 },
+    Compressor { id: u8, value: f32 },
+    Limiter { id: u8, db: f32 },
+    LowCut { id: u8, on: bool, hz: u16 },
+    /// Input channel EQ band (0..=3). `freq` and `q` are sent back unchanged.
+    Peq { id: u8, band: u8, freq: u16, q: u8, gain_db: f32 },
+    /// Output graphic EQ band (0..=8).
+    Geq { id: u8, band: u8, freq: u16, q: u8, gain_db: f32 },
+    FxSetup { id: u8, values: [u8; 3], routing: [bool; 3] },
+    FxPreset { id: u8, preset: u8 },
+    FxTempo { bpm: u16 },
+    SnapshotLoad { slot: i8 },
+}
+
+impl Command {
+    pub fn kind(&self) -> u8 {
+        match self {
+            Command::Level { .. } => T_LEVEL,
+            Command::Mute { .. } => T_MUTE,
+            Command::Solo { .. } => T_SOLO,
+            Command::Phantom { .. } => T_PHANTOM,
+            Command::Gain { .. } => T_GAIN,
+            Command::Pan { .. } => T_PAN,
+            Command::Compressor { .. } => T_COMPRESSOR,
+            Command::Limiter { .. } => T_LIMITER,
+            Command::LowCut { .. } => T_HPF,
+            Command::Peq { .. } => T_PEQ,
+            Command::Geq { .. } => T_GEQ,
+            Command::FxSetup { .. } => T_FX_SETUP,
+            Command::FxPreset { .. } => T_FX_LOAD_PRESET,
+            Command::FxTempo { .. } => T_FX_TEMPO,
+            Command::SnapshotLoad { .. } => T_SNAPSHOT_LOAD,
+        }
+    }
+
+    /// Commands with the same key replace each other while queued (only the latest
+    /// value of a dragged slider is worth sending). `None` = never coalesce.
+    pub fn coalesce_key(&self) -> Option<(u8, u8, u8)> {
+        let kind = self.kind();
+        match *self {
+            Command::Level { id, dst, .. } => Some((kind, id, dst)),
+            Command::Peq { id, band, .. } | Command::Geq { id, band, .. } => {
+                Some((kind, id, band))
+            }
+            Command::Mute { id, .. }
+            | Command::Solo { id, .. }
+            | Command::Phantom { id, .. }
+            | Command::Gain { id, .. }
+            | Command::Pan { id, .. }
+            | Command::Compressor { id, .. }
+            | Command::Limiter { id, .. }
+            | Command::LowCut { id, .. }
+            | Command::FxSetup { id, .. }
+            | Command::FxPreset { id, .. } => Some((kind, id, 0)),
+            Command::FxTempo { .. } => Some((kind, 0, 0)),
+            Command::SnapshotLoad { .. } => None,
+        }
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let w = Writer::default();
+        let w = match *self {
+            Command::Level { id, dst, pos } => w.u8(id).u8(dst).u8(pos),
+            Command::Mute { id, on }
+            | Command::Solo { id, on }
+            | Command::Phantom { id, on } => w.u8(id).flag(on),
+            Command::Gain { id, db } | Command::Limiter { id, db } => {
+                w.u8(id).u8(to_fix8_gain_db(db))
+            }
+            Command::Pan { id, value } => w.u8(id).u8(to_fix8_pan(value)),
+            Command::Compressor { id, value } => w.u8(id).u8(to_fix8_unit(value)),
+            Command::LowCut { id, on, hz } => w.u8(id).flag(on).u16(hz),
+            Command::Peq {
+                id,
+                band,
+                freq,
+                q,
+                gain_db,
+            }
+            | Command::Geq {
+                id,
+                band,
+                freq,
+                q,
+                gain_db,
+            } => w.u8(id).u8(band).u16(freq).u8(q).u8(to_fix8_eq_db(gain_db)),
+            Command::FxSetup { id, values, routing } => w
+                .u8(id)
+                .u8(values[0])
+                .u8(values[1])
+                .u8(values[2])
+                .flag(routing[0])
+                .flag(routing[1])
+                .flag(routing[2]),
+            Command::FxPreset { id, preset } => w.u8(id).u8(preset),
+            Command::FxTempo { bpm } => w.u16(bpm),
+            Command::SnapshotLoad { slot } => w.i8(slot),
+        };
+        w.frame(self.kind())
+    }
+}
+
 // ── Field reader ───────────────────────────────────────────────────────
 
 struct Reader<'a> {
@@ -319,6 +496,9 @@ pub struct InputState {
     pub hpf_hz: u16,
     pub balance: f32,
     pub peq_gain_db: [f32; 4],
+    pub peq_freq: [u16; 4],
+    /// Raw Q bytes (0 = shelf).
+    pub peq_q: [u8; 4],
     pub label: String,
     pub label_icon: u16,
 }
@@ -335,6 +515,8 @@ pub struct OutputState {
     /// Send level from each input channel into this output (fader law).
     pub input_levels: [u8; 7],
     pub geq_gain_db: [f32; 9],
+    pub geq_freq: [u16; 9],
+    pub geq_q: [u8; 9],
     pub delay: u32,
 }
 
@@ -390,8 +572,8 @@ fn read_input(r: &mut Reader) -> Option<InputState> {
     let hpf_hz = r.u16()?;
     let balance = fix8_pan(r.u8()?);
     let peq_gain_db = r.array::<4>()?.map(fix8_eq_db);
-    let _peq_freq = [r.u16()?, r.u16()?, r.u16()?, r.u16()?];
-    let _peq_q = r.array::<4>()?;
+    let peq_freq = [r.u16()?, r.u16()?, r.u16()?, r.u16()?];
+    let peq_q = r.array::<4>()?;
     let (label, label_icon) = read_label(r)?;
     r.end_struct();
     Some(InputState {
@@ -408,6 +590,8 @@ fn read_input(r: &mut Reader) -> Option<InputState> {
         hpf_hz,
         balance,
         peq_gain_db,
+        peq_freq,
+        peq_q,
         label,
         label_icon,
     })
@@ -422,10 +606,11 @@ fn read_output(r: &mut Reader) -> Option<OutputState> {
     let limiter_db = fix8_gain_db(r.u8()?);
     let input_levels = r.array::<7>()?;
     let geq_gain_db = r.array::<9>()?.map(fix8_eq_db);
-    for _ in 0..9 {
-        r.u16()?; // GEQ frequencies (fixed bands)
+    let mut geq_freq = [0u16; 9];
+    for f in &mut geq_freq {
+        *f = r.u16()?;
     }
-    let _geq_q = r.array::<9>()?;
+    let geq_q = r.array::<9>()?;
     let delay = r.u32()?;
     r.end_struct();
     Some(OutputState {
@@ -437,6 +622,8 @@ fn read_output(r: &mut Reader) -> Option<OutputState> {
         limiter_db,
         input_levels,
         geq_gain_db,
+        geq_freq,
+        geq_q,
         delay,
     })
 }
@@ -515,10 +702,10 @@ pub enum Event {
     Compressor { id: u8, value: f32 },
     Limiter { id: u8, db: f32 },
     LowCut { id: u8, on: bool, hz: u16 },
-    Peq { id: u8, band: u8, gain_db: f32 },
-    Geq { id: u8, band: u8, gain_db: f32 },
+    Peq { id: u8, band: u8, freq: u16, q: u8, gain_db: f32 },
+    Geq { id: u8, band: u8, freq: u16, q: u8, gain_db: f32 },
     Label { id: u8, icon: u16, text: String },
-    FxSetup { id: u8, value1: u8, value2: u8 },
+    FxSetup { id: u8, values: [u8; 3], routing: [bool; 3] },
     FxPreset { id: u8, preset: u8 },
     Meters { values: [u8; METER_SLOTS], gain_reduction: u16 },
     MixerState(Box<MixerState>),
@@ -576,13 +763,25 @@ pub fn decode(kind: u8, payload: &[u8]) -> Option<Event> {
         T_PEQ | T_GEQ => {
             let id = r.u8()?;
             let band = r.u8()?;
-            let _freq = r.u16()?;
-            let _q = r.u8()?;
+            let freq = r.u16()?;
+            let q = r.u8()?;
             let gain_db = fix8_eq_db(r.u8()?);
             if kind == T_PEQ {
-                Event::Peq { id, band, gain_db }
+                Event::Peq {
+                    id,
+                    band,
+                    freq,
+                    q,
+                    gain_db,
+                }
             } else {
-                Event::Geq { id, band, gain_db }
+                Event::Geq {
+                    id,
+                    band,
+                    freq,
+                    q,
+                    gain_db,
+                }
             }
         }
         T_LABEL => {
@@ -596,8 +795,8 @@ pub fn decode(kind: u8, payload: &[u8]) -> Option<Event> {
         }
         T_FX_SETUP => Event::FxSetup {
             id: r.u8()?,
-            value1: r.u8()?,
-            value2: r.u8()?,
+            values: [r.u8()?, r.u8()?, r.u8()?],
+            routing: [r.flag()?, r.flag()?, r.flag()?],
         },
         T_FX_LOAD_PRESET => Event::FxPreset {
             id: r.u8()?,
@@ -696,6 +895,15 @@ mod tests {
         assert_eq!(s.inputs[0].gain_db, 45.0);
         assert_eq!(s.inputs[1].gain_db, 30.0);
         assert_eq!(s.inputs[1].hpf_hz, 20);
+        // Channel 1 (loaded from a channel preset) reports no EQ frequencies.
+        assert_eq!(s.inputs[0].peq_freq, [0; 4]);
+        assert_eq!(s.inputs[1].peq_freq, [100, 500, 2000, 12000]);
+        assert_eq!(s.inputs[1].peq_q, [0, 6, 6, 0]);
+        assert_eq!(
+            s.outputs[0].geq_freq,
+            [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+        );
+        assert_eq!(s.outputs[0].geq_q, [8; 9]);
         assert_eq!(s.inputs[6].id, 6);
         assert!(s.inputs.iter().all(|c| !c.muted && !c.solo));
 
@@ -776,6 +984,110 @@ mod tests {
             .push(&hex("27 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28"))
             .unwrap();
         assert_eq!(decode(k, &p), Some(Event::SnapshotList(vec![None; 15])));
+    }
+
+    fn round_trip(cmd: &Command) -> Event {
+        let (kind, payload) = Reassembler::default()
+            .push(&cmd.encode())
+            .expect("valid packet");
+        assert_eq!(kind, cmd.kind());
+        decode(kind, &payload).expect("decodes")
+    }
+
+    #[test]
+    fn commands_round_trip() {
+        assert_eq!(
+            Command::Level {
+                id: 2,
+                dst: ID_MON1,
+                pos: 191
+            }
+            .encode(),
+            hex("06 01 02 0A BF D2")
+        );
+        assert_eq!(
+            round_trip(&Command::Mute { id: 4, on: true }),
+            Event::Mute { id: 4, on: true }
+        );
+        assert_eq!(
+            round_trip(&Command::Solo { id: 1, on: false }),
+            Event::Solo { id: 1, on: false }
+        );
+        assert_eq!(
+            round_trip(&Command::Phantom { id: 0, on: true }),
+            Event::Phantom { id: 0, on: true }
+        );
+        assert_eq!(
+            round_trip(&Command::Gain { id: 0, db: 45.0 }),
+            Event::Gain { id: 0, db: 45.0 }
+        );
+        assert_eq!(
+            round_trip(&Command::Limiter { id: ID_MAIN, db: -12.5 }),
+            Event::Limiter { id: ID_MAIN, db: -12.5 }
+        );
+        assert_eq!(
+            round_trip(&Command::Pan { id: 3, value: 0.0 }),
+            Event::Pan { id: 3, value: 0.0 }
+        );
+        assert_eq!(
+            round_trip(&Command::Compressor { id: 3, value: 1.0 }),
+            Event::Compressor { id: 3, value: 1.0 }
+        );
+        assert_eq!(
+            round_trip(&Command::LowCut {
+                id: 1,
+                on: true,
+                hz: 120
+            }),
+            Event::LowCut {
+                id: 1,
+                on: true,
+                hz: 120
+            }
+        );
+        assert_eq!(
+            round_trip(&Command::Peq {
+                id: 2,
+                band: 1,
+                freq: 500,
+                q: 6,
+                gain_db: 15.0
+            }),
+            Event::Peq {
+                id: 2,
+                band: 1,
+                freq: 500,
+                q: 6,
+                gain_db: 15.0
+            }
+        );
+        assert_eq!(
+            round_trip(&Command::FxSetup {
+                id: ID_FX2,
+                values: [0x11, 1, 0],
+                routing: [true, false, true]
+            }),
+            Event::FxSetup {
+                id: ID_FX2,
+                values: [0x11, 1, 0],
+                routing: [true, false, true]
+            }
+        );
+        assert_eq!(
+            round_trip(&Command::SnapshotLoad { slot: 3 }),
+            Event::SnapshotLoaded(3)
+        );
+        assert_eq!(Command::FxTempo { bpm: 120 }.encode(), hex("40 01 00 78 B9"));
+    }
+
+    #[test]
+    fn coalescing_keys() {
+        let a = Command::Level { id: 1, dst: ID_MAIN, pos: 10 };
+        let b = Command::Level { id: 1, dst: ID_MAIN, pos: 99 };
+        let c = Command::Level { id: 1, dst: ID_MON1, pos: 99 };
+        assert_eq!(a.coalesce_key(), b.coalesce_key());
+        assert_ne!(a.coalesce_key(), c.coalesce_key());
+        assert_eq!(Command::SnapshotLoad { slot: 0 }.coalesce_key(), None);
     }
 
     #[test]
