@@ -7,7 +7,7 @@ use crate::model::scale::{
     EQ_DB_MIN, GAIN_DB_MAX, GAIN_DB_MIN, LIMITER_DB_MAX, LIMITER_DB_MIN, PAN_MAX, PAN_MIN,
 };
 use crate::service::ble_protocol::{
-    bus_index, Event, MixerState, T_HANDSHAKE_HOST, T_METER_REQUEST, ID_FX1, ID_FX2, ID_MAIN, ID_MON1, ID_MON2, ID_PHONES, INPUT_COUNT,
+    bus_index, Event, MixerState, T_METER_REQUEST, ID_FX1, ID_FX2, ID_MAIN, ID_MON1, ID_MON2, ID_PHONES, INPUT_COUNT,
 };
 use crate::{log, log_debug};
 
@@ -59,6 +59,8 @@ pub fn is_parameter_event(ev: &Event) -> bool {
             | Event::SnapshotNamed { .. }
             | Event::SnapshotDeleted(_)
             | Event::HandshakeReply
+            | Event::HandshakeHost { .. }
+            | Event::Connection { .. }
             | Event::Other { .. }
     )
 }
@@ -189,7 +191,12 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
         Event::Meters {
             values,
             gain_reduction,
-        } => c.meters.update(values, gain_reduction),
+        } => {
+            if gain_reduction != c.meters.gain_reduction {
+                log_debug!("[LIVE] Gain reduction {:016b}", gain_reduction);
+            }
+            c.meters.update(values, gain_reduction)
+        }
         Event::MixerState(state) => {
             apply_mixer_state(c, &state);
             log!("[LIVE] Mixer state applied");
@@ -218,9 +225,25 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
             }
         }
         Event::HandshakeReply => {}
-        // Handshake host info and the mixer's echo of our meter request.
+        Event::HandshakeHost {
+            protocol_version,
+            firmware_build,
+            ..
+        } => {
+            log!(
+                "[LIVE] Mixer firmware build {}, protocol {}",
+                firmware_build,
+                protocol_version
+            );
+            c.mixer_version = Some((firmware_build, protocol_version));
+        }
+        // Defined by the protocol, but the FLOW 8 has not been seen sending it.
+        Event::Connection { id, sub, connected } => {
+            log_debug!("[LIVE] Channel {} jack {} connected: {}", id + 1, sub, connected);
+        }
+        // The mixer's echo of our meter request.
         Event::Other {
-            kind: T_HANDSHAKE_HOST | T_METER_REQUEST,
+            kind: T_METER_REQUEST,
             ..
         } => {}
         other => log_debug!("[LIVE] Unhandled event: {:?}", other),
@@ -435,5 +458,6 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
     }
     c.headphone_level = Some(s.headphone_volume);
     c.fx_tempo = Some(s.fx_tempo);
+    c.mixer_settings = Some(s.settings.clone());
     c.ble_state_known = true;
 }

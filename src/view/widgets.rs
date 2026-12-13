@@ -121,6 +121,37 @@ pub fn meter_bars<'a>(meters: &Meters, slots: &[usize], height: f32) -> Element<
     Row::with_children(bars).spacing(2).into()
 }
 
+const GR_OFF: iced::Color = iced::Color::from_rgb(0.25, 0.25, 0.25);
+const GR_LEVELS: [iced::Color; 3] = [
+    iced::Color::from_rgb(0.95, 0.8, 0.2),
+    iced::Color::from_rgb(1.0, 0.55, 0.1),
+    iced::Color::from_rgb(0.95, 0.25, 0.15),
+];
+pub const GR_LIGHT_SIZE: f32 = 8.0;
+
+/// Compressor activity light: dark when idle, yellow → red as gain reduction grows.
+pub fn gr_light<'a>(level: u8) -> Element<'a, InterfaceMessage> {
+    let color = match level {
+        0 => GR_OFF,
+        l => GR_LEVELS[(l as usize - 1).min(2)],
+    };
+    tooltip(
+        container(text(""))
+            .width(GR_LIGHT_SIZE)
+            .height(GR_LIGHT_SIZE)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(color)),
+                border: Border::default().rounded(GR_LIGHT_SIZE / 2.0),
+                ..Default::default()
+            }),
+        container(text("Compressor gain reduction").size(11))
+            .padding(6)
+            .style(container::rounded_box),
+        tooltip::Position::Top,
+    )
+    .into()
+}
+
 // ── CC → display value conversions ────────────────────────────────────
 // Ranges from FLOW 8 MIDI Implementation Chart
 

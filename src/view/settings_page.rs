@@ -28,6 +28,8 @@ pub fn view_settings(controller: &FLOW8Controller) -> Element<'_, InterfaceMessa
         Space::new().height(12),
         about_section,
         Space::new().height(16),
+        build_mixer_section(controller),
+        Space::new().height(16),
         appearance_section,
         Space::new().height(16),
         manual_section,
@@ -89,6 +91,55 @@ fn build_appearance_section(controller: &FLOW8Controller) -> Element<'_, Interfa
     .style(container::rounded_box)
     .width(Fill)
     .into()
+}
+
+/// Firmware version and setup-menu options reported by the mixer over Bluetooth.
+fn build_mixer_section(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage> {
+    let header = text("Mixer").size(14);
+    let mut col = column![header, Space::new().height(8)].spacing(4);
+
+    col = col.push(text(match controller.mixer_version {
+        Some((firmware, protocol)) => {
+            format!("Firmware build {} · Bluetooth protocol {}", firmware, protocol)
+        }
+        None => "Firmware: connect via Bluetooth to read it.".to_string(),
+    })
+    .size(12));
+
+    if let Some(st) = &controller.mixer_settings {
+        let on_off = |b: bool| if b { "On" } else { "Off" };
+        let rows: [(&str, String); 14] = [
+            ("BT/USB", on_off(st.btusb).into()),
+            ("Phones only", on_off(st.phones_only).into()),
+            ("Foot switch", on_off(st.foot_switch).into()),
+            ("USB streaming mode", on_off(st.usb_streaming_mode).into()),
+            ("Ch 5/6 from USB 1/2", on_off(st.ch56_usb12).into()),
+            ("Ch 7/8 from USB 3/4", on_off(st.ch78_usb34).into()),
+            ("Monitor stereo link", on_off(st.mon_stereo_link).into()),
+            ("Phones use Mon", on_off(st.hp_use_mon).into()),
+            ("Phones post-fader", on_off(st.hp_use_post).into()),
+            ("Main -10 dBV pad", on_off(st.main_10dbv_pad).into()),
+            ("Mon -10 dBV pad", on_off(st.mon_10dbv_pad).into()),
+            ("Mon post-fader", on_off(st.mon_use_post).into()),
+            ("Mon 1/2 routing", st.mon_12_routing.to_string()),
+            ("Snapshot scope", format!("{:05b}", st.snapshot_scope)),
+        ];
+        col = col.push(Space::new().height(6));
+        for (name, value) in rows {
+            col = col.push(
+                row![
+                    text(name).size(12).width(Length::Fixed(180.0)),
+                    text(value).size(12),
+                ]
+                .spacing(8),
+            );
+        }
+    }
+
+    container(col.padding([12, 14]).width(Fill))
+        .style(container::rounded_box)
+        .width(Fill)
+        .into()
 }
 
 fn build_manual_section() -> Element<'static, InterfaceMessage> {
