@@ -114,15 +114,36 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
             if let Some(ch) = input(c, id) {
                 ch.channel_strip.low_cut = if on { lowcut_hz_to_cc(hz as f32) } else { 0 };
                 ch.channel_strip.low_cut_synced = true;
+                ch.low_cut_hz = hz;
             }
         }
-        Event::Peq { id, band, gain_db } => {
+        Event::Peq {
+            id,
+            band,
+            freq,
+            q,
+            gain_db,
+        } => {
             if let Some(ch) = input(c, id) {
+                if (band as usize) < 4 {
+                    ch.peq_freq[band as usize] = freq;
+                    ch.peq_q[band as usize] = q;
+                }
                 set_four_band(ch, band as usize, range_to_cc(gain_db, EQ_DB_MIN, EQ_DB_MAX));
             }
         }
-        Event::Geq { id, band, gain_db } => {
+        Event::Geq {
+            id,
+            band,
+            freq,
+            q,
+            gain_db,
+        } => {
             if let Some(bus) = bus_index(id).and_then(|i| c.buses.get_mut(i)) {
+                if (band as usize) < 9 {
+                    bus.geq_freq[band as usize] = freq;
+                    bus.geq_q[band as usize] = q;
+                }
                 set_nine_band(bus, band as usize, range_to_cc(gain_db, EQ_DB_MIN, EQ_DB_MAX));
             }
         }
@@ -133,10 +154,16 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
                 ch.name_synced = true;
             }
         }
-        Event::FxSetup { id, value1, value2 } => {
+        Event::FxSetup {
+            id,
+            values,
+            routing,
+        } => {
             if let Some(slot) = fx_slot_index(id).and_then(|i| c.fx_slots.get_mut(i)) {
-                slot.param1 = fx_value_cc(value1);
-                slot.param2 = if value2 != 0 { 127 } else { 0 };
+                slot.param1 = fx_value_cc(values[0]);
+                slot.param2 = if values[1] != 0 { 127 } else { 0 };
+                slot.value3 = values[2];
+                slot.routing = routing;
                 slot.param1_synced = true;
                 slot.param2_synced = true;
             }
@@ -163,7 +190,7 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
             c.snapshot_names = names;
         }
         Event::SnapshotLoaded(slot) => {
-            log!("[LIVE] Snapshot {} loaded on the mixer", slot as i32 + 1);
+            log!("[LIVE] Snapshot load reported by the mixer (raw slot {})", slot);
             return FollowUp::RequestState;
         }
         Event::HandshakeReply => {}
@@ -296,6 +323,9 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
         }
         strip.balance = range_to_cc(i.balance, PAN_MIN, PAN_MAX);
         strip.balance_synced = true;
+        ch.low_cut_hz = i.hpf_hz;
+        ch.peq_freq = i.peq_freq;
+        ch.peq_q = i.peq_q;
         for (band, db) in i.peq_gain_db.iter().enumerate() {
             set_four_band(ch, band, range_to_cc(*db, EQ_DB_MIN, EQ_DB_MAX));
         }
@@ -326,6 +356,8 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
         };
         bus.bus_strip.level = fader_cc(o.volume);
         bus.bus_strip.level_synced = true;
+        bus.geq_freq = o.geq_freq;
+        bus.geq_q = o.geq_q;
         if bus.has_balance() {
             bus.bus_strip.balance = range_to_cc(o.pan, PAN_MIN, PAN_MAX);
             bus.bus_strip.balance_synced = true;
@@ -362,6 +394,8 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
             slot.preset = fx.preset.min(15);
             slot.param1 = fx_value_cc(fx.value1);
             slot.param2 = if fx.value2 != 0 { 127 } else { 0 };
+            slot.value3 = fx.value3;
+            slot.routing = [fx.enable_main, fx.enable_mon1, fx.enable_mon2];
             slot.mark_all_synced();
         }
     }
@@ -369,4 +403,6 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
         c.fx_muted = s.fx.iter().all(|f| f.muted);
     }
     c.headphone_level = Some(s.headphone_volume);
+    c.fx_tempo = Some(s.fx_tempo);
+    c.ble_state_known = true;
 }

@@ -12,6 +12,7 @@ use view::{
     snapshots_page::view_snapshots,
 };
 use image::load_from_memory;
+use service::ble_out::{self, BleWriter};
 use service::{ble, ble_live, ble_protocol};
 use service::midi::{
     connect_input_device, connect_to_device, create_sysex_channel, list_midi_input_devices,
@@ -19,7 +20,7 @@ use service::midi::{
 };
 use service::midi_mapper::match_midi_command;
 use service::sysex_parser;
-use model::{flow8::FLOW8Controller, message::InterfaceMessage, page::Page};
+use model::{flow8::FLOW8Controller, message::InterfaceMessage, page::Page, scale};
 
 use iced::{
     widget::{column, scrollable},
@@ -164,6 +165,8 @@ fn start_ble_connection(controller: &mut FLOW8Controller) {
     controller.ble_reassembler = Default::default();
     controller.ble_last_packet = None;
     controller.meters = Default::default();
+    controller.ble_state_known = false;
+    controller.ble_writer = Some(BleWriter::spawn(controller.ble_connection.clone()));
     controller.ble_status = ble::BleStatus::Scanning;
 
     let conn_arc = controller.ble_connection.clone();
@@ -244,8 +247,29 @@ fn update(controller: &mut FLOW8Controller, message: InterfaceMessage) {
     if is_local_edit(&message) {
         controller.last_local_edit = Some(std::time::Instant::now());
     }
-    match_midi_command(&message, &mut controller.midi_conn);
+    // While the Bluetooth link is live, mixer parameters go out over Bluetooth
+    // (computed from the updated model); everything else stays on MIDI.
+    if !bluetooth_control(controller) {
+        match_midi_command(&message, &mut controller.midi_conn);
+        update_interface(controller, message);
+        return;
+    }
+    let sent = message.clone();
     update_interface(controller, message);
+    match ble_out::commands_for(&sent, controller) {
+        Some(commands) => {
+            if let Some(writer) = &controller.ble_writer {
+                for cmd in commands {
+                    writer.send(cmd);
+                }
+            }
+        }
+        None => match_midi_command(&sent, &mut controller.midi_conn),
+    }
+}
+
+fn bluetooth_control(controller: &FLOW8Controller) -> bool {
+    controller.ble_writer.is_some() && controller.ble_live()
 }
 
 /// Messages that change a mixer parameter from this app.
@@ -276,6 +300,7 @@ fn is_local_edit(message: &InterfaceMessage) -> bool {
             | FxParam1(..)
             | FxParam2(..)
             | FxMute
+            | PhantomPower(_)
             | ChannelNameSubmit(_)
     )
 }
@@ -376,6 +401,8 @@ fn drop_ble_connection(controller: &mut FLOW8Controller) {
     controller.ble_last_packet = None;
     controller.meters = Default::default();
     controller.headphone_level = None;
+    controller.ble_writer = None;
+    controller.ble_state_known = false;
     controller.last_sync_time = None;
     controller.mark_all_unsynced();
 }
@@ -425,6 +452,9 @@ fn view(controller: &FLOW8Controller) -> Element<'_, InterfaceMessage> {
 }
 
 const SNAPSHOT_RESYNC_DELAY_MS: u64 = 500;
+/// Tap tempo accepts 30..300 BPM.
+const TAP_MIN_MS: u128 = 200;
+const TAP_MAX_MS: u128 = 2000;
 
 fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage) {
     match message {
@@ -468,6 +498,9 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             let c = &mut controller.channels[ch as usize];
             c.channel_strip.low_cut = value;
             c.channel_strip.low_cut_synced = true;
+            if value > 0 {
+                c.low_cut_hz = scale::cc_to_lowcut_hz(value);
+            }
         }
         InterfaceMessage::Compressor(ch, value) => {
             let c = &mut controller.channels[ch as usize];
@@ -484,8 +517,11 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             if is_double {
                 c.phantom_pwr.is_on = !c.phantom_pwr.is_on;
                 c.phantom_last_click = None;
-                if let Some(conn) = controller.midi_conn.as_mut() {
-                    send_cc(conn, ch, 12, if c.phantom_pwr.is_on { 127 } else { 0 });
+                let on = c.phantom_pwr.is_on;
+                if !bluetooth_control(controller) {
+                    if let Some(conn) = controller.midi_conn.as_mut() {
+                        send_cc(conn, ch, 12, if on { 127 } else { 0 });
+                    }
                 }
             } else {
                 c.phantom_last_click = Some(now);
@@ -616,11 +652,27 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
         }
         InterfaceMessage::FxMute => {
             controller.fx_muted = !controller.fx_muted;
-            if let Some(conn) = controller.midi_conn.as_mut() {
-                send_cc(conn, 15, 1, if controller.fx_muted { 127 } else { 0 });
+            let muted = controller.fx_muted;
+            if !bluetooth_control(controller) {
+                if let Some(conn) = controller.midi_conn.as_mut() {
+                    send_cc(conn, 15, 1, if muted { 127 } else { 0 });
+                }
             }
         }
-        InterfaceMessage::TapTempo => {}
+        InterfaceMessage::TapTempo => {
+            let now = std::time::Instant::now();
+            let interval_ms = controller
+                .tap_last
+                .map(|prev| now.duration_since(prev).as_millis())
+                .filter(|ms| (TAP_MIN_MS..=TAP_MAX_MS).contains(ms));
+            controller.tap_tempo_fresh = interval_ms.is_some();
+            if let Some(ms) = interval_ms {
+                let bpm = (60_000 / ms) as u16;
+                controller.fx_tempo = Some(bpm);
+                log!("[APP] Tapped tempo: {} BPM", bpm);
+            }
+            controller.tap_last = Some(now);
+        }
 
         InterfaceMessage::Tick => {
             controller.tick_counter = controller.tick_counter.wrapping_add(1);

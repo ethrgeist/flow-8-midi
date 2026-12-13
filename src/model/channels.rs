@@ -72,7 +72,18 @@ pub struct Channel {
     pub channel_strip: BasicChannelStrip,
     pub four_band_eq: FourBandEQ,
     pub sends: ChannelSends,
+    /// Low cut frequency kept by the mixer while the low cut is off.
+    pub low_cut_hz: u16,
+    /// EQ band frequencies (Hz) and raw Q bytes, sent back unchanged with gain edits.
+    pub peq_freq: [u16; 4],
+    pub peq_q: [u8; 4],
 }
+
+/// Mixer defaults until the first mixer state arrives.
+pub const DEFAULT_PEQ_FREQ: [u16; 4] = [100, 500, 2000, 12000];
+pub const DEFAULT_PEQ_Q: [u8; 4] = [0, 6, 6, 0];
+pub const DEFAULT_GEQ_FREQ: [u16; 9] = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+pub const DEFAULT_GEQ_Q: [u8; 9] = [8; 9];
 
 impl Default for Channel {
     fn default() -> Self {
@@ -97,6 +108,9 @@ impl Default for Channel {
             channel_strip: BasicChannelStrip::default(),
             four_band_eq: FourBandEQ::default(),
             sends: ChannelSends::default(),
+            low_cut_hz: 20,
+            peq_freq: DEFAULT_PEQ_FREQ,
+            peq_q: DEFAULT_PEQ_Q,
         }
     }
 }
@@ -174,6 +188,9 @@ pub struct Bus {
     pub bus_type: BusType,
     pub bus_strip: BusStrip,
     pub nine_band_eq: NineBandEQ,
+    /// Graphic EQ band frequencies (Hz) and raw Q bytes.
+    pub geq_freq: [u16; 9],
+    pub geq_q: [u8; 9],
 }
 
 impl Default for Bus {
@@ -184,6 +201,8 @@ impl Default for Bus {
             bus_type: BusType::Main,
             bus_strip: BusStrip::default(),
             nine_band_eq: NineBandEQ::default(),
+            geq_freq: DEFAULT_GEQ_FREQ,
+            geq_q: DEFAULT_GEQ_Q,
         }
     }
 }
@@ -503,6 +522,9 @@ pub struct FxSlot {
     pub preset_synced: bool,
     pub param1_synced: bool,
     pub param2_synced: bool,
+    /// Third FX value and routing (Main, Mon 1, Mon 2), sent back unchanged.
+    pub value3: u8,
+    pub routing: [bool; 3],
 }
 
 impl FxSlot {
@@ -512,6 +534,8 @@ impl FxSlot {
             preset: 0,
             param1: 0,
             param2: 0,
+            value3: 0,
+            routing: [false; 3],
             preset_synced: false,
             param1_synced: false,
             param2_synced: false,

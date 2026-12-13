@@ -308,6 +308,7 @@ When the mixer's Bluetooth notifications reach the app, the link is **live** and
 * Level meters are shown for all inputs and the Main bus.
 * The full mixer state is read over Bluetooth on connect and on every Sync, without the USB SysEx dump.
 * Loading a snapshot on the mixer itself refreshes the app automatically.
+* Changes made in the app are sent to the mixer over Bluetooth instead of USB MIDI, so the USB cable is optional. Only **Reset Mixer** still needs USB MIDI.
 
 **Setup:**
 
