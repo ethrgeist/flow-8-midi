@@ -833,6 +833,43 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             controller.mark_all_unsynced();
             controller.snapshot_resync_at = Some(std::time::Instant::now());
         }
+        InterfaceMessage::SnapshotManage(on) => {
+            controller.snapshot_manage = on;
+            controller.snapshot_selected = None;
+            controller.snapshot_name_draft.clear();
+            controller.snapshot_delete_armed = false;
+        }
+        InterfaceMessage::SnapshotSelect(n) => {
+            controller.snapshot_selected = Some(n);
+            controller.snapshot_name_draft = controller
+                .snapshot_names
+                .get(n as usize)
+                .cloned()
+                .flatten()
+                .unwrap_or_default();
+            controller.snapshot_delete_armed = false;
+        }
+        InterfaceMessage::SnapshotNameInput(value) => {
+            controller.snapshot_name_draft = ble_protocol::sanitize_label(&value);
+        }
+        InterfaceMessage::SnapshotSave(n, name) | InterfaceMessage::SnapshotRename(n, name) => {
+            log!("[APP] Naming snapshot {} \"{}\"", n + 1, name);
+            if let Some(entry) = controller.snapshot_names.get_mut(n as usize) {
+                *entry = Some(name);
+            }
+            controller.snapshot_delete_armed = false;
+        }
+        InterfaceMessage::SnapshotDeleteArm(on) => {
+            controller.snapshot_delete_armed = on;
+        }
+        InterfaceMessage::SnapshotDelete(n) => {
+            log!("[APP] Deleting snapshot {}", n + 1);
+            if let Some(entry) = controller.snapshot_names.get_mut(n as usize) {
+                *entry = None;
+            }
+            controller.snapshot_name_draft.clear();
+            controller.snapshot_delete_armed = false;
+        }
         InterfaceMessage::ResetMixer => {
             log!("[APP] Resetting mixer to default");
             controller.mark_all_unsynced();

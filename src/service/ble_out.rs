@@ -250,6 +250,25 @@ pub fn commands_for(msg: &InterfaceMessage, c: &FLOW8Controller) -> Option<Vec<C
             _ => vec![],
         },
         M::LoadSnapshot(n) => vec![Command::SnapshotLoad { slot: n as i8 }],
+        // Re-read the names afterwards so the page shows what the mixer stored.
+        M::SnapshotSave(n, ref name) => vec![
+            Command::SnapshotSave {
+                slot: n as i8,
+                name: name.clone(),
+            },
+            Command::GetSnapshotList,
+        ],
+        M::SnapshotRename(n, ref name) => vec![
+            Command::SnapshotRename {
+                slot: n as i8,
+                name: name.clone(),
+            },
+            Command::GetSnapshotList,
+        ],
+        M::SnapshotDelete(n) => vec![
+            Command::SnapshotDelete { slot: n as i8 },
+            Command::GetSnapshotList,
+        ],
 
         // Not available over Bluetooth, or not a mixer parameter.
         _ => return None,
@@ -265,6 +284,26 @@ mod tests {
         let mut c = FLOW8Controller::new();
         c.ble_state_known = true;
         c
+    }
+
+    #[test]
+    fn snapshot_edits_refresh_names() {
+        let c = live_controller();
+        assert_eq!(
+            commands_for(&InterfaceMessage::SnapshotSave(4, "Gig".into()), &c),
+            Some(vec![
+                Command::SnapshotSave {
+                    slot: 4,
+                    name: "Gig".into()
+                },
+                Command::GetSnapshotList,
+            ])
+        );
+        assert_eq!(
+            commands_for(&InterfaceMessage::SnapshotDelete(4), &c),
+            Some(vec![Command::SnapshotDelete { slot: 4 }, Command::GetSnapshotList])
+        );
+        assert_eq!(commands_for(&InterfaceMessage::SnapshotSelect(4), &c), None);
     }
 
     #[test]

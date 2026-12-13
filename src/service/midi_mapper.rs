@@ -40,6 +40,13 @@ pub fn match_midi_command(
         | InterfaceMessage::Phase(_)
         | InterfaceMessage::FxRouting(..)
         | InterfaceMessage::FxMonSend(..)
+        | InterfaceMessage::SnapshotManage(_)
+        | InterfaceMessage::SnapshotSelect(_)
+        | InterfaceMessage::SnapshotNameInput(_)
+        | InterfaceMessage::SnapshotSave(..)
+        | InterfaceMessage::SnapshotRename(..)
+        | InterfaceMessage::SnapshotDeleteArm(_)
+        | InterfaceMessage::SnapshotDelete(_)
         | InterfaceMessage::SyncIntervalChanged(_) => {}
 
         #[cfg(any(debug_assertions, feature = "dev-tools"))]

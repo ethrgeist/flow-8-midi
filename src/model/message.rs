@@ -53,6 +53,16 @@ pub enum InterfaceMessage {
     TapTempo,
 
     LoadSnapshot(u8),
+    /// Switch the Snapshots page between loading and managing slots.
+    SnapshotManage(bool),
+    SnapshotSelect(u8),
+    SnapshotNameInput(String),
+    /// Store the current mix in a slot under a name.
+    SnapshotSave(u8, String),
+    SnapshotRename(u8, String),
+    /// Arm (or disarm) the delete button; deleting needs a second click.
+    SnapshotDeleteArm(bool),
+    SnapshotDelete(u8),
     ResetMixer,
 
     ThemeChanged(Theme),

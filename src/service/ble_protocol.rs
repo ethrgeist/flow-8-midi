@@ -30,15 +30,18 @@ pub const T_MUTE: u8 = 0x08;
 pub const T_PEQ: u8 = 0x09;
 pub const T_PHASE: u8 = 0x10;
 pub const T_FX_SETUP: u8 = 0x11;
+pub const T_SNAPSHOT_DELETE: u8 = 0x12;
 pub const T_COMPRESSOR: u8 = 0x13;
 pub const T_LIMITER: u8 = 0x14;
 pub const T_PHANTOM: u8 = 0x15;
+pub const T_SNAPSHOT_SAVE: u8 = 0x19;
 pub const T_FX_TEMPO: u8 = 0x40;
 pub const T_SNAPSHOT_LOAD: u8 = 0x20;
 pub const T_METER_REQUEST: u8 = 0x21;
 pub const T_METER_UPDATE: u8 = 0x22;
 pub const T_SNAPSHOT_LIST: u8 = 0x27;
 pub const T_FX_LOAD_PRESET: u8 = 0x31;
+pub const T_SNAPSHOT_RENAME: u8 = 0x32;
 pub const T_HANDSHAKE_HOST: u8 = 0x35;
 pub const T_HANDSHAKE_REPLY: u8 = 0x36;
 pub const T_GET_MIXER_STATE: u8 = 0x37;
@@ -264,6 +267,14 @@ impl Writer {
         self.u8(hi).u8(lo)
     }
 
+    /// `[len][bytes]`, limited to what a label field holds.
+    fn string(self, s: &str) -> Self {
+        let s = sanitize_label(s);
+        let mut w = self.u8(s.len() as u8);
+        w.out.extend_from_slice(s.as_bytes());
+        w
+    }
+
     fn flag(mut self, on: bool) -> Self {
         let at = match self.bit_at {
             Some(at) => at,
@@ -309,6 +320,12 @@ pub enum Command {
     FxPreset { id: u8, preset: u8 },
     FxTempo { bpm: u16 },
     SnapshotLoad { slot: i8 },
+    /// Store the current mix in a slot under a name.
+    SnapshotSave { slot: i8, name: String },
+    SnapshotRename { slot: i8, name: String },
+    SnapshotDelete { slot: i8 },
+    /// Ask for the snapshot names (answered with a snapshot list).
+    GetSnapshotList,
 }
 
 impl Command {
@@ -330,6 +347,10 @@ impl Command {
             Command::FxPreset { .. } => T_FX_LOAD_PRESET,
             Command::FxTempo { .. } => T_FX_TEMPO,
             Command::SnapshotLoad { .. } => T_SNAPSHOT_LOAD,
+            Command::SnapshotSave { .. } => T_SNAPSHOT_SAVE,
+            Command::SnapshotRename { .. } => T_SNAPSHOT_RENAME,
+            Command::SnapshotDelete { .. } => T_SNAPSHOT_DELETE,
+            Command::GetSnapshotList => T_GET_SNAPSHOT_LIST,
         }
     }
 
@@ -354,7 +375,11 @@ impl Command {
             | Command::FxSetup { id, .. }
             | Command::FxPreset { id, .. } => Some((kind, id, 0)),
             Command::FxTempo { .. } => Some((kind, 0, 0)),
-            Command::SnapshotLoad { .. } => None,
+            Command::SnapshotLoad { .. }
+            | Command::SnapshotSave { .. }
+            | Command::SnapshotRename { .. }
+            | Command::SnapshotDelete { .. }
+            | Command::GetSnapshotList => None,
         }
     }
 
@@ -396,7 +421,11 @@ impl Command {
                 .flag(routing[2]),
             Command::FxPreset { id, preset } => w.u8(id).u8(preset),
             Command::FxTempo { bpm } => w.u16(bpm),
-            Command::SnapshotLoad { slot } => w.i8(slot),
+            Command::SnapshotLoad { slot } | Command::SnapshotDelete { slot } => w.i8(slot),
+            Command::SnapshotSave { slot, ref name } | Command::SnapshotRename { slot, ref name } => {
+                w.i8(slot).string(name)
+            }
+            Command::GetSnapshotList => w,
         };
         w.frame(self.kind())
     }
@@ -716,6 +745,9 @@ pub enum Event {
     MixerState(Box<MixerState>),
     SnapshotList(Vec<Option<String>>),
     SnapshotLoaded(i8),
+    /// A slot was stored or renamed (`name` is its new name).
+    SnapshotNamed { slot: i8, name: String },
+    SnapshotDeleted(i8),
     HandshakeReply,
     Other { kind: u8, payload: Vec<u8> },
 }
@@ -822,6 +854,11 @@ pub fn decode(kind: u8, payload: &[u8]) -> Option<Event> {
             Event::SnapshotList(names)
         }
         T_SNAPSHOT_LOAD => Event::SnapshotLoaded(r.i8()?),
+        T_SNAPSHOT_SAVE | T_SNAPSHOT_RENAME => Event::SnapshotNamed {
+            slot: r.i8()?,
+            name: r.string()?,
+        },
+        T_SNAPSHOT_DELETE => Event::SnapshotDeleted(r.i8()?),
         T_HANDSHAKE_REPLY => Event::HandshakeReply,
         _ => Event::Other {
             kind,
@@ -1092,6 +1129,44 @@ mod tests {
             Event::SnapshotLoaded(3)
         );
         assert_eq!(Command::FxTempo { bpm: 120 }.encode(), hex("40 01 00 78 B9"));
+    }
+
+    #[test]
+    fn snapshot_commands() {
+        let save = Command::SnapshotSave {
+            slot: 2,
+            name: "Band".into(),
+        };
+        // [slot][len]["Band"]
+        assert_eq!(save.encode(), hex("19 01 02 04 42 61 6E 64 95"));
+        assert_eq!(
+            round_trip(&save),
+            Event::SnapshotNamed {
+                slot: 2,
+                name: "Band".into()
+            }
+        );
+        assert_eq!(
+            round_trip(&Command::SnapshotRename {
+                slot: 14,
+                name: "Late set".into()
+            }),
+            Event::SnapshotNamed {
+                slot: 14,
+                name: "Late set".into()
+            }
+        );
+        assert_eq!(
+            round_trip(&Command::SnapshotDelete { slot: 5 }),
+            Event::SnapshotDeleted(5)
+        );
+        assert_eq!(Command::GetSnapshotList.encode(), get_snapshot_list());
+        // Names longer than the field are cut, not rejected.
+        let long = Command::SnapshotSave {
+            slot: 0,
+            name: "x".repeat(40),
+        };
+        assert_eq!(long.encode()[3] as usize, LABEL_MAX_LEN);
     }
 
     #[test]

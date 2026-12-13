@@ -102,6 +102,11 @@ pub struct FLOW8Controller {
     pub headphone_level: Option<u8>,
     pub fx_muted: bool,
     pub snapshot_resync_at: Option<Instant>,
+    /// Snapshots page is in manage mode (clicking a slot selects it).
+    pub snapshot_manage: bool,
+    pub snapshot_selected: Option<u8>,
+    pub snapshot_name_draft: String,
+    pub snapshot_delete_armed: bool,
     /// Sends parameter changes over Bluetooth while the live link is up.
     pub ble_writer: Option<BleWriter>,
     /// A full mixer state was received over Bluetooth, so values that edits must send
@@ -280,6 +285,10 @@ impl FLOW8Controller {
             headphone_level: None,
             fx_muted: false,
             snapshot_resync_at: None,
+            snapshot_manage: false,
+            snapshot_selected: None,
+            snapshot_name_draft: String::new(),
+            snapshot_delete_armed: false,
             ble_writer: None,
             ble_state_known: false,
             fx_tempo: None,

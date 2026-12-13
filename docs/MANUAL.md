@@ -53,7 +53,7 @@ FLOW 8 MIDI Controller is a desktop application that lets you control your Behri
 * Full control of all mixer parameters: levels, EQ, sends, FX, mute, solo, gain, pan, compressor, low cut, phantom power, and limiter.
 * FX control: preset selection, parameter editing, global FX mute, and tap tempo.
 * Reads the current mixer state and reflects it in the UI (requires Bluetooth — see [Section 10](#10-bluetooth-ble-sync)).
-* Loads mixer snapshots. Snapshot names are displayed when Bluetooth is connected.
+* Loads mixer snapshots. Snapshot names are displayed when Bluetooth is connected, and snapshots can be saved, renamed and deleted over Bluetooth.
 * Tooltips on all sliders display real parameter values (dB, Hz, %) matching the mixer's MIDI implementation.
 
 **What it does NOT do:**
@@ -252,6 +252,19 @@ Displays a grid of the 15 mixer snapshot slots (4 columns). Snapshot names are l
 > **Note:** Loading a snapshot recalls the saved preset on the mixer and triggers a resync after a short delay to update the UI. Loading works over USB — BLE is not required.
 
 > **Note:** Snapshot names are fetched via Bluetooth during connection. On Windows this requires the FLOW 8 to be paired with Windows (see [Section 10.3](#103-live-updates-and-meters)). Without names, the snapshots themselves still work — all slots just look the same.
+
+### 8.1 Saving, Renaming and Deleting
+
+While the live Bluetooth link is active, a **Manage** button appears next to the page title. In manage mode, clicking a slot selects it instead of loading it, and a panel below the grid offers:
+
+| Control | Description |
+|---------|-------------|
+| **Name field** | Name for the slot (up to 20 characters) |
+| **Save current mix** / **Overwrite with current mix** | Stores the mixer's current settings in the selected slot under the entered name |
+| **Rename** | Changes the name of a saved snapshot without touching its settings |
+| **Delete** | Asks for confirmation, then clears the slot |
+
+Click **Done** to return to loading snapshots. After each change the app reads the snapshot names back from the mixer, so the grid always shows what the mixer stored.
 
 ***
 

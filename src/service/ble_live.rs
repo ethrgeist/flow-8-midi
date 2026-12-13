@@ -56,6 +56,8 @@ pub fn is_parameter_event(ev: &Event) -> bool {
             | Event::MixerState(_)
             | Event::SnapshotList(_)
             | Event::SnapshotLoaded(_)
+            | Event::SnapshotNamed { .. }
+            | Event::SnapshotDeleted(_)
             | Event::HandshakeReply
             | Event::Other { .. }
     )
@@ -202,6 +204,18 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
         Event::SnapshotLoaded(slot) => {
             log!("[LIVE] Snapshot load reported by the mixer (raw slot {})", slot);
             return FollowUp::RequestState;
+        }
+        Event::SnapshotNamed { slot, name } => {
+            log!("[LIVE] Snapshot {} named \"{}\"", slot as i16 + 1, name);
+            if let Some(entry) = c.snapshot_names.get_mut(slot as usize) {
+                *entry = Some(name).filter(|n| !n.is_empty());
+            }
+        }
+        Event::SnapshotDeleted(slot) => {
+            log!("[LIVE] Snapshot {} deleted", slot as i16 + 1);
+            if let Some(entry) = c.snapshot_names.get_mut(slot as usize) {
+                *entry = None;
+            }
         }
         Event::HandshakeReply => {}
         // Handshake host info and the mixer's echo of our meter request.
