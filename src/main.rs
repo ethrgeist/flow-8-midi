@@ -301,6 +301,11 @@ fn is_local_edit(message: &InterfaceMessage) -> bool {
             | FxParam2(..)
             | FxMute
             | PhantomPower(_)
+            | EqFreq(..)
+            | EqQ(..)
+            | Phase(_)
+            | FxRouting(..)
+            | FxMonSend(..)
             | ChannelNameSubmit(_)
     )
 }
@@ -580,6 +585,26 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             c.four_band_eq.hi_synced = true;
         }
 
+        InterfaceMessage::EqFreq(ch, band, pos) | InterfaceMessage::EqQ(ch, band, pos) => {
+            let band = band as usize;
+            let c = &mut controller.channels[ch as usize];
+            if band < 4 {
+                // Start from the effective band settings (stock bands if unreported).
+                let (freq, q) = c.peq_band(band);
+                c.peq_freq[band] = freq;
+                c.peq_q[band] = q;
+                if matches!(message, InterfaceMessage::EqFreq(..)) {
+                    c.peq_freq[band] = scale::slider_to_peq_freq(band, pos);
+                } else {
+                    c.peq_q[band] = pos.clamp(scale::Q_BYTE_MIN, scale::Q_BYTE_MAX);
+                }
+            }
+        }
+        InterfaceMessage::Phase(ch) => {
+            let c = &mut controller.channels[ch as usize];
+            c.phase = !c.phase;
+        }
+
         InterfaceMessage::SendMon1(ch, value) => {
             let c = &mut controller.channels[ch as usize];
             c.sends.mon1 = value;
@@ -649,6 +674,16 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             let f = &mut controller.fx_slots[fx_id as usize];
             f.param2 = value;
             f.param2_synced = true;
+        }
+        InterfaceMessage::FxRouting(fx_id, output) => {
+            if let Some(on) = controller.fx_slots[fx_id as usize].routing.get_mut(output as usize) {
+                *on = !*on;
+            }
+        }
+        InterfaceMessage::FxMonSend(fx_id, mon, pos) => {
+            if let Some(level) = controller.fx_slots[fx_id as usize].mon_sends.get_mut(mon as usize) {
+                *level = pos;
+            }
         }
         InterfaceMessage::FxMute => {
             controller.fx_muted = !controller.fx_muted;
@@ -797,6 +832,43 @@ fn update_interface(controller: &mut FLOW8Controller, message: InterfaceMessage)
             log!("[APP] Loading snapshot {}", n + 1);
             controller.mark_all_unsynced();
             controller.snapshot_resync_at = Some(std::time::Instant::now());
+        }
+        InterfaceMessage::SnapshotManage(on) => {
+            controller.snapshot_manage = on;
+            controller.snapshot_selected = None;
+            controller.snapshot_name_draft.clear();
+            controller.snapshot_delete_armed = false;
+        }
+        InterfaceMessage::SnapshotSelect(n) => {
+            controller.snapshot_selected = Some(n);
+            controller.snapshot_name_draft = controller
+                .snapshot_names
+                .get(n as usize)
+                .cloned()
+                .flatten()
+                .unwrap_or_default();
+            controller.snapshot_delete_armed = false;
+        }
+        InterfaceMessage::SnapshotNameInput(value) => {
+            controller.snapshot_name_draft = ble_protocol::sanitize_label(&value);
+        }
+        InterfaceMessage::SnapshotSave(n, name) | InterfaceMessage::SnapshotRename(n, name) => {
+            log!("[APP] Naming snapshot {} \"{}\"", n + 1, name);
+            if let Some(entry) = controller.snapshot_names.get_mut(n as usize) {
+                *entry = Some(name);
+            }
+            controller.snapshot_delete_armed = false;
+        }
+        InterfaceMessage::SnapshotDeleteArm(on) => {
+            controller.snapshot_delete_armed = on;
+        }
+        InterfaceMessage::SnapshotDelete(n) => {
+            log!("[APP] Deleting snapshot {}", n + 1);
+            if let Some(entry) = controller.snapshot_names.get_mut(n as usize) {
+                *entry = None;
+            }
+            controller.snapshot_name_draft.clear();
+            controller.snapshot_delete_armed = false;
         }
         InterfaceMessage::ResetMixer => {
             log!("[APP] Resetting mixer to default");

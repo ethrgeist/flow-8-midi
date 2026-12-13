@@ -34,6 +34,19 @@ pub fn match_midi_command(
         | InterfaceMessage::BleRequestDump
         | InterfaceMessage::ChannelNameInput(..)
         | InterfaceMessage::ChannelNameSubmit(_)
+        // Bluetooth-only controls.
+        | InterfaceMessage::EqFreq(..)
+        | InterfaceMessage::EqQ(..)
+        | InterfaceMessage::Phase(_)
+        | InterfaceMessage::FxRouting(..)
+        | InterfaceMessage::FxMonSend(..)
+        | InterfaceMessage::SnapshotManage(_)
+        | InterfaceMessage::SnapshotSelect(_)
+        | InterfaceMessage::SnapshotNameInput(_)
+        | InterfaceMessage::SnapshotSave(..)
+        | InterfaceMessage::SnapshotRename(..)
+        | InterfaceMessage::SnapshotDeleteArm(_)
+        | InterfaceMessage::SnapshotDelete(_)
         | InterfaceMessage::SyncIntervalChanged(_) => {}
 
         #[cfg(any(debug_assertions, feature = "dev-tools"))]

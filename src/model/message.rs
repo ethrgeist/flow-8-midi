@@ -26,6 +26,11 @@ pub enum InterfaceMessage {
     EqLowMid(ChannelId, u8),
     EqHiMid(ChannelId, u8),
     EqHi(ChannelId, u8),
+    /// EQ band (0..=3) frequency as a slider position (see `scale::slider_to_peq_freq`).
+    EqFreq(ChannelId, u8, u8),
+    /// EQ band (0..=3) Q as its raw byte (see `scale::q_from_byte`).
+    EqQ(ChannelId, u8, u8),
+    Phase(ChannelId),
 
     SendMon1(ChannelId, u8),
     SendMon2(ChannelId, u8),
@@ -40,10 +45,24 @@ pub enum InterfaceMessage {
     FxPreset(FxSlotId, u8),
     FxParam1(FxSlotId, u8),
     FxParam2(FxSlotId, u8),
+    /// Toggle an FX output assignment: 0 = Main, 1 = Mon 1, 2 = Mon 2.
+    FxRouting(FxSlotId, u8),
+    /// FX return level into Mon 1 (0) or Mon 2 (1), as a fader position.
+    FxMonSend(FxSlotId, u8, u8),
     FxMute,
     TapTempo,
 
     LoadSnapshot(u8),
+    /// Switch the Snapshots page between loading and managing slots.
+    SnapshotManage(bool),
+    SnapshotSelect(u8),
+    SnapshotNameInput(String),
+    /// Store the current mix in a slot under a name.
+    SnapshotSave(u8, String),
+    SnapshotRename(u8, String),
+    /// Arm (or disarm) the delete button; deleting needs a second click.
+    SnapshotDeleteArm(bool),
+    SnapshotDelete(u8),
     ResetMixer,
 
     ThemeChanged(Theme),
