@@ -23,13 +23,14 @@ Pre-built binaries for **Linux** (x86\_64), **Windows** (x86\_64), and **macOS**
 ## Features
 
 * **Mixer page**: Level, Mute, Solo, Gain, Pan, Compressor, Low Cut, and 48V Phantom Power per channel. Bus Level, Pan, and Limiter for Main and Monitor buses.
-* **EQ page**: 4-band EQ per channel and 9-band EQ with Limiter per bus (Main, Monitor 1, Monitor 2).
+* **EQ page**: 4-band EQ per channel and 9-band EQ with Limiter per bus (Main, Monitor 1, Monitor 2). Input presets (vocals, guitars, bass, kick) set low cut, compressor and EQ in one click.
 * **Sends page**: Send levels to Monitor 1, Monitor 2, FX 1, and FX 2 per channel.
 * **FX page**: FX preset selection (1-16), Parameter 1 and Parameter 2 controls for both FX slots, plus FX bus return levels.
-* **Snapshots page**: Load any of the 15 mixer snapshots or reset to factory defaults.
+* **Snapshots page**: Load any of the 15 mixer snapshots or reset to factory defaults; save, rename and delete snapshots over Bluetooth.
 * **Settings page**: Theme selection, sync interval configuration, and debug log viewer.
 * **BLE sync**: When connected via Bluetooth, reads the mixer's full state (all parameters, channel names, snapshot names) and reflects it in the UI.
-* **Live updates and meters**: With a live Bluetooth link, changes made on the mixer show up in the app immediately, and level meters are shown for all inputs and the Main bus, plus the headphone volume.
+* **Bluetooth control**: With a live Bluetooth link, all changes go to the mixer over Bluetooth at full fader resolution, and controls MIDI can't reach become available: phase, EQ frequency and Q, FX routing, monitor sends and tempo. USB is then only needed for Reset Mixer.
+* **Live updates and meters**: With a live Bluetooth link, changes made on the mixer show up in the app immediately. Level meters are shown for all inputs and one output (Main, Monitor 1 or Monitor 2), with compressor activity lights, plus the headphone volume.
 * **Channel names**: Rename input channels on the mixer from the Mixer page (live Bluetooth link required).
 * **Auto-detection**: Automatically detects the FLOW 8 on startup via USB MIDI.
 * **Cross-platform**: Works on Windows, Linux, and macOS.
@@ -111,8 +112,9 @@ This creates a GitHub Release with binaries for Linux, Windows, and macOS attach
 
 ## Backlog
 
-* **SysEx over BLE**: When Bluetooth is connected, send SysEx parameter changes instead of CC messages for higher precision (eliminates CC↔dB approximation loss).
-* **Meters for Monitor buses**: The mixer meters one output at a time; add a selector to switch the output meters between Main, Monitor 1 and Monitor 2.
+* **Meters for all outputs at once**: The meter request only takes one output, so Main, Monitor 1 and Monitor 2 can't be metered together; the app switches between them. Look for a way to get all output meters at the same time (e.g. a different request layout, or alternating requests).
+* **Mixer setup options**: The Settings page shows the mixer's setup-menu options read-only; changing them from the app needs the value format of the settings message.
+* **Output delay**: The mixer state carries a delay per output, but its unit is unknown.
 
 ## Disclaimers
 

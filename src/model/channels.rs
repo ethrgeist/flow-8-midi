@@ -79,6 +79,8 @@ pub struct Channel {
     pub peq_q: [u8; 4],
     /// Polarity (phase) invert; only settable over Bluetooth.
     pub phase: bool,
+    /// Input preset last applied, until low cut, compressor or EQ are changed.
+    pub input_preset: Option<usize>,
 }
 
 /// Mixer defaults until the first mixer state arrives.
@@ -114,6 +116,7 @@ impl Default for Channel {
             peq_freq: DEFAULT_PEQ_FREQ,
             peq_q: DEFAULT_PEQ_Q,
             phase: false,
+            input_preset: None,
         }
     }
 }
