@@ -3,7 +3,7 @@ use crate::model::{
     flow8::FLOW8Controller,
     message::InterfaceMessage,
 };
-use crate::view::widgets::{sync_dot, v_slider, format_send};
+use crate::view::widgets::{sync_dot, v_slider, format_send, FADER_RANGE};
 use iced::{
     widget::{column, container, row, text, Column, Row, Space},
     Center, Element, Fill,
@@ -97,7 +97,7 @@ where
 {
     column![
         sync_dot(is_synced),
-        v_slider(0..=127, value, SEND_FADER_HEIGHT, on_change, format_send(value)),
+        v_slider(FADER_RANGE, value, SEND_FADER_HEIGHT, on_change, format_send(value)),
         text(label).size(11),
     ]
     .align_x(Center)

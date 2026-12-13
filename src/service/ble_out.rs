@@ -12,7 +12,7 @@ use crate::model::channels::{DEFAULT_GEQ_FREQ, DEFAULT_GEQ_Q, DEFAULT_PEQ_FREQ, 
 use crate::model::flow8::FLOW8Controller;
 use crate::model::message::InterfaceMessage;
 use crate::model::scale::{
-    cc_to_fader_pos, cc_to_range, percent_to_unit, EQ_DB_MAX, EQ_DB_MIN,
+    cc_to_range, percent_to_unit, EQ_DB_MAX, EQ_DB_MIN,
     GAIN_DB_MAX, GAIN_DB_MIN, LIMITER_DB_MAX, LIMITER_DB_MIN, PAN_MAX, PAN_MIN,
 };
 use crate::service::ble::BleConnection;
@@ -70,12 +70,9 @@ fn run_writer(rx: Receiver<Command>, connection: Arc<Mutex<Option<BleConnection>
     }
 }
 
-fn level_cmd(id: u8, dst: u8, cc: u8) -> Command {
-    Command::Level {
-        id,
-        dst,
-        pos: cc_to_fader_pos(cc),
-    }
+/// Levels and sends are stored as fader positions, the mixer's own unit.
+fn level_cmd(id: u8, dst: u8, pos: u8) -> Command {
+    Command::Level { id, dst, pos }
 }
 
 fn eq_db(cc: u8) -> f32 {
@@ -260,13 +257,13 @@ mod tests {
     #[test]
     fn channel_level_goes_to_main() {
         let mut c = live_controller();
-        c.channels[2].channel_strip.level = 127;
+        c.channels[2].channel_strip.level = 191;
         assert_eq!(
-            commands_for(&InterfaceMessage::Level(2, 127), &c),
+            commands_for(&InterfaceMessage::Level(2, 191), &c),
             Some(vec![Command::Level {
                 id: 2,
                 dst: ID_MAIN,
-                pos: 255
+                pos: 191
             }])
         );
     }

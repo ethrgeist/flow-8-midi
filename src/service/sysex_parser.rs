@@ -1,5 +1,14 @@
 use crate::model::flow8::FLOW8Controller;
-use crate::model::scale::{level_db_to_cc as db_to_cc, range_to_cc};
+use crate::model::scale::{db_to_fader_pos, range_to_cc, LEVEL_DB_MIN};
+
+/// Level/send in dB → fader position; below the MIDI chart's range counts as off.
+fn level_pos(db: f32) -> u8 {
+    if db < LEVEL_DB_MIN {
+        0
+    } else {
+        db_to_fader_pos(db)
+    }
+}
 use crate::{log, log_debug, log_warn};
 #[cfg(any(debug_assertions, feature = "dev-tools"))]
 use std::fs;
@@ -489,10 +498,10 @@ fn apply_channel_levels(dump: &SysExDump, controller: &mut FLOW8Controller) -> u
     let mut count = 0;
     for (i, param) in CHANNEL_LEVELS.iter().enumerate() {
         if let Some(db) = decode_float(data, param) {
-            let cc = db_to_cc(db);
-            controller.channels[i].channel_strip.level = cc;
+            let pos = level_pos(db);
+            controller.channels[i].channel_strip.level = pos;
             controller.channels[i].channel_strip.level_synced = true;
-            log_debug!("[SYSEX] Ch{} level: {:.1} dB → CC {}", i + 1, db, cc);
+            log_debug!("[SYSEX] Ch{} level: {:.1} dB → pos {}", i + 1, db, pos);
             count += 1;
         }
     }
@@ -631,37 +640,37 @@ fn apply_channel_sends(dump: &SysExDump, controller: &mut FLOW8Controller) -> us
 
     for (i, param) in CHANNEL_SEND_MON1.iter().enumerate() {
         if let Some(db) = decode_float(data, param) {
-            let cc = db_to_cc(db);
-            controller.channels[i].sends.mon1 = cc;
+            let pos = level_pos(db);
+            controller.channels[i].sends.mon1 = pos;
             controller.channels[i].sends.mon1_synced = true;
-            log_debug!("[SYSEX] Ch{} send_mon1: {:.1} dB → CC {}", i + 1, db, cc);
+            log_debug!("[SYSEX] Ch{} send_mon1: {:.1} dB → pos {}", i + 1, db, pos);
             count += 1;
         }
     }
     for (i, param) in CHANNEL_SEND_MON2.iter().enumerate() {
         if let Some(db) = decode_float(data, param) {
-            let cc = db_to_cc(db);
-            controller.channels[i].sends.mon2 = cc;
+            let pos = level_pos(db);
+            controller.channels[i].sends.mon2 = pos;
             controller.channels[i].sends.mon2_synced = true;
-            log_debug!("[SYSEX] Ch{} send_mon2: {:.1} dB → CC {}", i + 1, db, cc);
+            log_debug!("[SYSEX] Ch{} send_mon2: {:.1} dB → pos {}", i + 1, db, pos);
             count += 1;
         }
     }
     for (i, param) in CHANNEL_SEND_FX1.iter().enumerate() {
         if let Some(db) = decode_float(data, param) {
-            let cc = db_to_cc(db);
-            controller.channels[i].sends.fx1 = cc;
+            let pos = level_pos(db);
+            controller.channels[i].sends.fx1 = pos;
             controller.channels[i].sends.fx1_synced = true;
-            log_debug!("[SYSEX] Ch{} send_fx1: {:.1} dB → CC {}", i + 1, db, cc);
+            log_debug!("[SYSEX] Ch{} send_fx1: {:.1} dB → pos {}", i + 1, db, pos);
             count += 1;
         }
     }
     for (i, param) in CHANNEL_SEND_FX2.iter().enumerate() {
         if let Some(db) = decode_float(data, param) {
-            let cc = db_to_cc(db);
-            controller.channels[i].sends.fx2 = cc;
+            let pos = level_pos(db);
+            controller.channels[i].sends.fx2 = pos;
             controller.channels[i].sends.fx2_synced = true;
-            log_debug!("[SYSEX] Ch{} send_fx2: {:.1} dB → CC {}", i + 1, db, cc);
+            log_debug!("[SYSEX] Ch{} send_fx2: {:.1} dB → pos {}", i + 1, db, pos);
             count += 1;
         }
     }
@@ -728,10 +737,10 @@ fn apply_bus_levels(dump: &SysExDump, controller: &mut FLOW8Controller) -> usize
     let mut count = 0;
     for (i, param) in BUS_LEVELS.iter().enumerate() {
         if let Some(db) = decode_float(data, param) {
-            let cc = db_to_cc(db);
-            controller.buses[i].bus_strip.level = cc;
+            let pos = level_pos(db);
+            controller.buses[i].bus_strip.level = pos;
             controller.buses[i].bus_strip.level_synced = true;
-            log_debug!("[SYSEX] {} level: {:.1} dB → CC {}", bus_names[i], db, cc);
+            log_debug!("[SYSEX] {} level: {:.1} dB → pos {}", bus_names[i], db, pos);
             count += 1;
         }
     }

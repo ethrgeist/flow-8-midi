@@ -3,7 +3,7 @@
 use crate::model::channels::Channel;
 use crate::model::flow8::FLOW8Controller;
 use crate::model::scale::{
-    fader_pos_to_db, level_db_to_cc, lowcut_hz_to_cc, range_to_cc, unit_to_percent, EQ_DB_MAX,
+    lowcut_hz_to_cc, range_to_cc, unit_to_percent, EQ_DB_MAX,
     EQ_DB_MIN, GAIN_DB_MAX, GAIN_DB_MIN, LIMITER_DB_MAX, LIMITER_DB_MIN, PAN_MAX, PAN_MIN,
 };
 use crate::service::ble_protocol::{
@@ -17,10 +17,6 @@ pub enum FollowUp {
     None,
     /// The mixer state changed wholesale (e.g. snapshot loaded on the device).
     RequestState,
-}
-
-fn fader_cc(pos: u8) -> u8 {
-    level_db_to_cc(fader_pos_to_db(pos))
 }
 
 fn fx_value_cc(value: u8) -> u8 {
@@ -204,28 +200,28 @@ pub fn apply_event(c: &mut FLOW8Controller, ev: Event) -> FollowUp {
     FollowUp::None
 }
 
+/// Levels and sends are stored as fader positions, exactly as the mixer sends them.
 fn apply_level(c: &mut FLOW8Controller, id: u8, dst: u8, pos: u8) {
-    let cc = fader_cc(pos);
     if let Some(ch) = input(c, id) {
         match dst {
             ID_MAIN => {
-                ch.channel_strip.level = cc;
+                ch.channel_strip.level = pos;
                 ch.channel_strip.level_synced = true;
             }
             ID_MON1 => {
-                ch.sends.mon1 = cc;
+                ch.sends.mon1 = pos;
                 ch.sends.mon1_synced = true;
             }
             ID_MON2 => {
-                ch.sends.mon2 = cc;
+                ch.sends.mon2 = pos;
                 ch.sends.mon2_synced = true;
             }
             ID_FX1 => {
-                ch.sends.fx1 = cc;
+                ch.sends.fx1 = pos;
                 ch.sends.fx1_synced = true;
             }
             ID_FX2 => {
-                ch.sends.fx2 = cc;
+                ch.sends.fx2 = pos;
                 ch.sends.fx2_synced = true;
             }
             _ => log_debug!("[LIVE] Level ch{} → 0x{:02X}: {}", id, dst, pos),
@@ -238,7 +234,7 @@ fn apply_level(c: &mut FLOW8Controller, id: u8, dst: u8, pos: u8) {
     }
     if id == dst {
         if let Some(bus) = bus_index(id).and_then(|i| c.buses.get_mut(i)) {
-            bus.bus_strip.level = cc;
+            bus.bus_strip.level = pos;
             bus.bus_strip.level_synced = true;
             return;
         }
@@ -332,8 +328,7 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
     }
 
     for o in &s.outputs {
-        for (idx, pos) in o.input_levels.iter().enumerate() {
-            let cc = fader_cc(*pos);
+        for (idx, &cc) in o.input_levels.iter().enumerate() {
             let Some(ch) = c.channels.get_mut(idx) else { continue };
             match o.id {
                 ID_MAIN => {
@@ -354,7 +349,7 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
         let Some(bus) = bus_index(o.id).and_then(|i| c.buses.get_mut(i)) else {
             continue;
         };
-        bus.bus_strip.level = fader_cc(o.volume);
+        bus.bus_strip.level = o.volume;
         bus.bus_strip.level_synced = true;
         bus.geq_freq = o.geq_freq;
         bus.geq_q = o.geq_q;
@@ -375,9 +370,8 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
 
     for fx in &s.fx {
         let Some(slot_idx) = fx_slot_index(fx.id) else { continue };
-        for (idx, pos) in fx.input_levels.iter().enumerate() {
+        for (idx, &cc) in fx.input_levels.iter().enumerate() {
             let Some(ch) = c.channels.get_mut(idx) else { continue };
-            let cc = fader_cc(*pos);
             if slot_idx == 0 {
                 ch.sends.fx1 = cc;
                 ch.sends.fx1_synced = true;
@@ -387,7 +381,7 @@ pub fn apply_mixer_state(c: &mut FLOW8Controller, s: &MixerState) {
             }
         }
         if let Some(bus) = bus_index(fx.id).and_then(|i| c.buses.get_mut(i)) {
-            bus.bus_strip.level = fader_cc(fx.volume);
+            bus.bus_strip.level = fx.volume;
             bus.bus_strip.level_synced = true;
         }
         if let Some(slot) = c.fx_slots.get_mut(slot_idx) {
